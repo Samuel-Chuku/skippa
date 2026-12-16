@@ -1,0 +1,24 @@
+# Two Fiber nodes on CKB testnet: the player pays, the game receives.
+# Host networking keeps every port on 127.0.0.1. Nothing here needs a public port.
+name: skippa
+
+x-fnn: &fnn
+  image: nervos/fiber:0.10.1
+  network_mode: host
+  restart: unless-stopped
+  environment:
+    FIBER_SECRET_KEY_PASSWORD: ${FIBER_SECRET_KEY_PASSWORD:?run setup-nodes.sh first}
+    RUST_LOG: info
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  game:
+    <<: *fnn
+    container_name: skippa-game
+    volumes: ["./data/game:/fiber"]
+  payer:
+    <<: *fnn
+    container_name: skippa-payer
+    volumes: ["./data/payer:/fiber"]
