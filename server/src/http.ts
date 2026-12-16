@@ -71,11 +71,15 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
         case 'GET /stats': return reply(200, { ...engine.stats(), quote: o.quote?.() ?? null });
         case 'GET /session': return reply(200, engine.read(token()));
         case 'GET /receipts': return reply(200, { receipts: engine.receipts(asText(url.searchParams.get('session'), 'session', /^[0-9a-f]{24}$/)) });
+        case 'GET /dashboard': {
+          const id = url.searchParams.get('session');
+          return reply(200, { ...engine.dashboard(id === null ? null : asText(id, 'session', /^[0-9a-f]{24}$/)), quote: o.quote?.() ?? null });
+        }
         case 'POST /session': {
           const t = token();
           try { return reply(200, engine.read(t)); } catch (e) { if (!(e instanceof UserError)) throw e; }
           if (!newSessions(ip)) throw new UserError(429, 'That is a lot of demo wallets from one place. Try again later, or play with ads.');
-          return reply(200, engine.start(t));
+          return reply(200, engine.start(t, (await body(req)).test === true));
         }
         case 'POST /level': return reply(200, engine.startLevel(token(), asLevel((await body(req)).level)));
         case 'POST /invoice': return reply(200, await engine.invoice(token(), asLevel((await body(req)).level)));

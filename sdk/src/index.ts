@@ -7,6 +7,10 @@ export type PayResult =
   | { status: 'refused'; reason: string }
   | { status: 'pending' };
 
+export { connect, type Connection } from './connect.ts';
+import { toShannons, type Price } from './price.ts';
+export { toShannons, type Price };
+
 export interface Wallet {
   /** Tells the wallet that the player really started this level. */
   startLevel(level: number): Promise<unknown>;
@@ -17,10 +21,12 @@ export interface GateOptions {
   wallet: Wallet;
   /** Asks the game's node for an invoice for one level. */
   requestInvoice(level: number): Promise<{ status: 'paid' } | { status: 'open'; invoice: string; amount: number }>;
-  /** In shannons (1 CKB = 100,000,000). */
-  pricePerLevel: number;
-  /** The most this gate will ever spend, in shannons. */
-  sessionCap: number;
+  /** '4.04 CKB', '0.005 USD' (needs usdPerCkb), or a number of shannons. */
+  pricePerLevel: Price;
+  /** The most this gate will ever spend. */
+  sessionCap: Price;
+  /** Today's CKB price, only needed for prices in USD. */
+  usdPerCkb?: number;
   /** Already spent in this session, when resuming. */
   alreadySpent?: number;
   /** The free fallback. Always available. */
@@ -37,6 +43,7 @@ export function createLevelGate(o: GateOptions) {
   const started = new Map<number, { invoice: ReturnType<GateOptions['requestInvoice']>; at: number }>();
   const confirmed = new Set<number>();
   const done = new Map<number, Promise<'paid' | 'ad'>>();
+  const price = toShannons(o.pricePerLevel, o.usdPerCkb), cap = toShannons(o.sessionCap, o.usdPerCkb);
   let spent = o.alreadySpent ?? 0;
 
   // The wallet wants levels in order, so any start that got lost on the way is sent again first.
@@ -58,7 +65,7 @@ export function createLevelGate(o: GateOptions) {
 
   async function tryPay(level: number): Promise<string | null> {
     const s = started.get(level)!;
-    if (spent + o.pricePerLevel > o.sessionCap) return 'over_budget';
+    if (spent + price > cap) return 'over_budget';
     let invoice;
     try {
       if (now() - s.at > INVOICE_FRESH_MS) throw new Error('stale');
@@ -68,7 +75,7 @@ export function createLevelGate(o: GateOptions) {
       invoice = await o.requestInvoice(level);
     }
     if (invoice.status === 'paid') return null;
-    if (invoice.amount > o.pricePerLevel) return 'wrong_price';
+    if (invoice.amount > price) return 'wrong_price';
     let r: PayResult;
     // Asking again with the same invoice is safe: the same invoice can only be paid once.
     try { r = await o.wallet.pay(level, invoice.invoice); } catch { r = await o.wallet.pay(level, invoice.invoice); }

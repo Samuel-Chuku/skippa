@@ -21,7 +21,7 @@ const play = async (level) => {
 };
 
 const t0 = performance.now();
-let s = await call('POST', '/session', {});
+let s = await call('POST', '/session', { test: true }); // kept out of the public counter
 while (s.status === 'waiting') {
   console.log(`queued at position ${s.position}`);
   await new Promise((r) => setTimeout(r, 5000));

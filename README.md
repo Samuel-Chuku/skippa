@@ -1,0 +1,126 @@
+# Skippa
+
+**Free games without the ads: at every level, watch the ad or skip it for half a cent, paid instantly over Fiber.**
+
+Try it: https://skippa.hirving.dev/try
+
+1. Press **Play without ads, no wallet**. You get a demo wallet with a funded Fiber channel.
+2. Clear a level and press **Skip for ½¢**. Then turn on Auto-skip, or let the page play for you.
+3. Let the balance run out, top up, let the game try to overcharge you, and press **Stop** to see the channel close on chain.
+
+It runs on CKB testnet with test coins. Nothing costs you money.
+
+## What is real and what is mocked
+
+| Part | Status |
+|---|---|
+| Fiber channels, payments, receipts and closing transactions | Real, on CKB testnet |
+| Overcharge refusal | Real invoices from the game's node, refused by the wallet |
+| Topping up | Real switch to a second funded channel |
+| The ad | **Mocked.** A labelled placeholder |
+| "Top up ₦100 by bank transfer or card" | **The naira payment is mocked** and labelled "Demo, no real payment". No provider is connected and no details are asked for. The channel switch that follows is real. It adds a fixed amount of test coins, not ₦100 at a live rate |
+| Player wallets | Hosted by us. Our server runs both the player's node and the game's node, so you can try it without installing anything. Unspent coins return to our demo wallet |
+| Dollar and cent amounts | CKB converted at the current CoinGecko price. Payments are in CKB |
+
+## The problem and the bet
+
+Ads interrupt free games, and few players ever pay to remove them. By an industry rule of thumb, only 2 to 5% make an in-app purchase [1]. One game developer lists "annoying" among the things players read into a "contains ads" tag, and says that is an assumption, not a study [2].
+
+In Indonesia, Brazil, India and Nigeria, a thousand full-screen ads pay an estimated $1 to $6. In the US it is $12 to $25 [3]. A thousand skips at half a cent pay $5. So the price fits the first group, and US players would need a higher one.
+
+Whether players will pay at scale is not proven. The player chooses at every level and the ad is always free, so nobody is blocked.
+
+## Why Fiber
+
+A payment of half a cent can't carry a card fee, or an on-chain fee for every level. In a Fiber channel, only the opening and closing go on chain, and every level in between is its own payment.
+
+Measured on 16 December 2026, with both nodes on one server:
+
+| | Time |
+|---|---|
+| One level paid, node to node | median 0.19 s over 20 payments, slowest 0.21 s |
+| Opening a channel | 44 to 59 s, so channels are opened before a visitor arrives |
+| Closing a channel, until on chain | 52 to 96 s |
+
+Opening a channel can stall the payer's node for several seconds. The server refills its pool while nobody is playing, unless few wallets are left or someone is in the queue.
+
+## Technical breakdown
+
+```
+browser: game + skippa-sdk ──HTTPS──> Skippa API ──> game node (fnn 0.10.1)   makes invoices, receives
+                                          └────────> payer node (fnn 0.10.1)  holds demo wallets, pays
+```
+
+**One session**
+1. The visitor leases two open channels from the pool: one to spend and one in reserve.
+2. At each level, the game node makes an invoice with `new_invoice`. The session and level are written into it.
+3. The wallet pays through the session's own channel, using `build_router` with that channel and then `send_payment_with_router`. One visitor can never spend another's balance.
+4. The server waits until `get_invoice` says `Paid` on the game's node, then writes the receipt.
+5. Stop calls `shutdown_channel`. The explorer link appears once the transaction is on chain.
+
+**Top-up uses a second channel** because fnn v0.10.1 has no documented way to add funds to an open channel. The reserve is leased at the start, so topping up is instant.
+
+**What protects the player**
+- A game can only ask. Fiber payments are sent by the payer, and the SDK has no call that takes money.
+- The wallet refuses a level that never started, a price other than the agreed one, another session's invoice, and anything past the session cap.
+- If the balance is short or the network fails, the ad plays. The game never stops.
+
+**What protects the developer**
+- Receipts are unique by payment hash and by session and level, so one payment can't unlock two levels.
+- If a payment's outcome is unknown, the server asks the node what happened. It never pays again blindly.
+
+**Public endpoints** are limited per address and per day, and every outside call has a timeout. A low balance on either node raises an alert.
+
+## The path to mainnet
+
+This is a plan. None of it is built, and the demo only simulates the naira step.
+
+1. **A payment partner takes naira** by bank transfer or card.
+2. **A Fiber service provider (LSP) gives the player a channel** holding USDI, the dollar stablecoin in Fiber's mainnet configuration. The partner's payment covers its funding.
+3. **The player just sees a balance.** The game handles the keys and the channel, so the player never deals with a wallet.
+
+What that depends on:
+- **A newer Fiber release.** v0.10.1, which Skippa runs, has no LSP support. Hosted LSP and its `lsp_*` RPCs first appear in the v0.11.0 release candidates. They register and manage players as tenants. The channels themselves open through `open_channel_with_external_funding`, where the player's side signs, so the game needs a built-in signer.
+- **USDI liquidity.** Fiber's public mainnet nodes hold no USDI yet, according to its documentation.
+- **A licensed partner** for naira, and its fees. ₦100 is a small amount for a bank or card payment, so the real minimum may have to be higher.
+
+Also on the roadmap: a Fiber node in the player's browser, and top-ups from Lightning.
+
+## Limits
+
+- Players don't hold their own keys in this demo.
+- The only game so far is ours. The SDK is how others would join.
+- The SDK is not on npm yet, and you have to run your own Skippa server.
+
+## Run it
+
+You need Node 24 or newer.
+
+```sh
+npm install
+npm test            # server and SDK
+npm run dev -w web  # the site, using the hosted testnet API
+```
+
+To run your own nodes and API on a Linux server with Docker:
+
+```sh
+cd infra
+./setup-nodes.sh          # makes keys and a password, and prints neither
+docker compose up -d
+```
+
+Both nodes then need testnet CKB from https://faucet.nervos.org. Each pool channel uses 141 CKB from the payer and 100 from the game. `node server/scripts/live-check.mjs` plays a whole session against your server.
+
+| Folder | What's in it |
+|---|---|
+| `web` | The game, tour, dashboard and SDK docs |
+| `sdk` | `skippa-sdk`: the level gate and the server-side payment check |
+| `server` | Sessions, channel pool, payments and receipts |
+| `infra` | Docker setup for the two Fiber nodes and the API |
+
+## Sources
+
+1. Unity, [Game monetization guide](https://unity.com/resources/mobile-game-monetization-guide). It calls 2 to 5% "an industry rule of thumb".
+2. Vesko Tenekedzhiev on Game Developer, [Why I removed in-app purchases and ads](https://gamedeveloper.com/business/why-i-removed-in-app-purchases-and-ads), 2021.
+3. RevenueFlex, [App monetization in emerging markets](https://revenueflex.com/blog/app-monetization-emerging-markets-strategy/), May 2026. An industry estimate from an ad company. It gives one range for the four countries together and no method.

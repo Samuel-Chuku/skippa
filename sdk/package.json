@@ -1,8 +1,25 @@
 {
   "name": "skippa-sdk",
   "version": "0.1.0",
-  "private": true,
+  "description": "Let players skip an ad for a tiny Fiber payment, one level at a time.",
   "type": "module",
-  "exports": "./src/index.ts",
-  "scripts": { "test": "node --test test/*.test.ts" }
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "prepack": "npm run build",
+    "test": "node --test test/*.test.ts"
+  }
 }

@@ -14,6 +14,8 @@ export const defaults = {
   reserved: 100 * CKB,         // locked per side by fnn 0.10.1 (99 + 1 for the closing fee)
   capLevels: 20,               // hard budget per session
   poolTarget: 12,              // unleased channels to keep ready
+  poolLow: 6,                  // at or below this many ready channels, refill even while people play
+  quietMs: 60_000,             // a visitor who did nothing for this long is not playing
   maxOpening: 2,
   openBackoffMs: 30_000,
   idleMs: 20 * 60_000,         // no action for this long ends the session

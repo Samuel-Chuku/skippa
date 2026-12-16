@@ -12,13 +12,34 @@ test('session: leases a main and a reserve channel, and a retry returns the same
   assert.equal(store.all("SELECT * FROM channels WHERE state = 'leased'").length, 2);
 });
 
-test('pool: refills as soon as channels are leased, and never past the target', async () => {
-  const { engine, fiber, store } = await setup();
+test('pool: never refills while someone is playing, then refills to the target and no further', async () => {
+  const { engine, fiber, store, play, clock, cfg } = await setup();
   assert.equal(fiber.opened, 4);
   engine.start(T);
+  await play(T, 1);
+  await engine.tick(); await engine.tick();
+  assert.equal(fiber.opened, 4);
+  clock.t += cfg.quietMs + 1;
   await engine.tick(); await engine.tick(); await engine.tick();
   assert.equal(fiber.opened, 6);
   assert.equal(store.all("SELECT * FROM channels WHERE state = 'ready'").length, 4);
+});
+
+test('pool: refills as soon as the player stops', async () => {
+  const { engine, fiber, play } = await setup();
+  engine.start(T);
+  await play(T, 1);
+  engine.close(T);
+  await engine.tick(); await engine.tick();
+  assert.ok(fiber.opened > 4);
+});
+
+test('pool: when low it refills during play, one channel at a time', async () => {
+  const { engine, fiber } = await setup({ poolLow: 2 });
+  fiber.ready = false;
+  engine.start(T);
+  await engine.tick(); await engine.tick();
+  assert.equal(fiber.opened, 5);
 });
 
 test('queue: when none are free visitors wait in order and are served without an error', async () => {
@@ -242,18 +263,17 @@ test('ads: counted once per level, and never for a paid level', async () => {
   assert.equal((engine.read(T) as any).adsSeen, 1);
 });
 
-test('pool: a channel open waits for the gap after a payment instead of slowing the next one', async () => {
-  const { engine, fiber, clock, play } = await setup({ poolTarget: 2 });
-  fiber.ready = false;
-  engine.start(T);
+test('stats: test sessions stay out of the public numbers but keep their own dashboard', async () => {
+  const { engine, play } = await setup();
+  const mine = engine.start(T, true);
   await play(T, 1);
-  clock.t += 8000;
-  const before = fiber.opened;
-  for (const c of fiber.channels.values()) if (c.state !== 'ChannelReady') c.failure = 'gone';
-  clock.t += 1000;
-  await engine.tick();
-  assert.equal(fiber.opened, before);
-  clock.t += 60_000;
-  await engine.tick();
-  assert.ok(fiber.opened > before);
+  assert.equal(engine.stats().levelsSkipped, 0);
+  assert.equal(engine.dashboard(null).paid, 0);
+  assert.equal(engine.dashboard(mine.id).paid, 1);
+  engine.start(token(2));
+  await play(token(2), 1);
+  engine.startLevel(token(2), 2); engine.adShown(token(2), 2);
+  assert.equal(engine.stats().levelsSkipped, 1);
+  const d = engine.dashboard(null);
+  assert.deepEqual([d.paid, d.ads, d.levels.length], [1, 1, 2]);
 });

@@ -6,10 +6,12 @@ export const EXPLORER = 'https://testnet.explorer.nervos.org/transaction/';
 export type Session = {
   id: string; status: 'waiting' | 'active' | 'closing' | 'closed'; price: number; cap: number; position?: number;
   balance?: number; spent?: number; levelsPaid?: number; adsSeen?: number; level?: number; toppedUp?: boolean;
+  lastPayment?: { payment_hash: string; level: number; amount: number } | null;
   returned?: number | null; closingAt?: number | null;
   channels?: { id: string; openTx: string; state: string; closeTx: string | null }[];
 };
 export type Stats = { levelsSkipped: number; paidToDevelopers: number; freeWallets: number; quote: { usdPerCkb: number; at: number } | null };
+export type Dashboard = { levels: { level: number; paid: number; ads: number; earned: number }[]; paid: number; ads: number; earned: number; quote: Stats['quote'] };
 export type Overcharge = {
   attempts: { level: number; amount: number; paymentHash: string; result: PayResult }[];
   balanceBefore: number | null; balanceAfter: number | null;
@@ -49,7 +51,9 @@ async function once<T>(method: 'GET' | 'POST', path: string, body: unknown, time
 export const api = {
   stats: () => call<Stats>('GET', '/stats'),
   session: () => call<Session>('GET', '/session'),
-  openSession: () => call<Session>('POST', '/session', {}),
+  // Add ?test to the address to keep a session out of the public counter.
+  openSession: () => call<Session>('POST', '/session', { test: new URLSearchParams(location.search).has('test') }),
+  dashboard: (session?: string) => call<Dashboard>('GET', '/dashboard' + (session ? `?session=${session}` : '')),
   startLevel: (level: number) => call('POST', '/level', { level }),
   invoice: (level: number) => call<{ status: 'paid' } | { status: 'open'; invoice: string; amount: number }>('POST', '/invoice', { level }),
   pay: (level: number, invoice: string) => once<PayResult>('POST', '/pay', { level, invoice }, 11_000),

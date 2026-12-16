@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 export type Session = {
   id: string; token_hash: string; status: 'waiting' | 'active' | 'closing' | 'closed';
   main: string | null; reserve: string | null; topped_up: number; started_level: number;
-  returned: number | null; created_at: number; last_action: number; closing_at: number | null;
+  returned: number | null; created_at: number; last_action: number; closing_at: number | null; test: number;
 };
 export type Channel = {
   id: string; outpoint: string; capacity: number; state: 'ready' | 'leased' | 'closing' | 'closed' | 'lost';
@@ -48,6 +48,10 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS ads (
       session TEXT NOT NULL, level INTEGER NOT NULL, shown_at INTEGER NOT NULL, PRIMARY KEY (session, level));
   `);
+  // Everything recorded before this column existed was our own testing.
+  if (!db.prepare('PRAGMA table_info(sessions)').all().some((c: any) => c.name === 'test')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN test INTEGER NOT NULL DEFAULT 0; UPDATE sessions SET test = 1;');
+  }
   const get = <T>(sql: string, ...p: any[]) => db.prepare(sql).get(...p) as T | undefined;
   const all = <T>(sql: string, ...p: any[]) => db.prepare(sql).all(...p) as T[];
   const run = (sql: string, ...p: any[]) => Number(db.prepare(sql).run(...p).changes);

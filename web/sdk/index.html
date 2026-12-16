@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SDK | Skippa</title>
+  <meta name="description" content="Add a pay-to-skip gate to any HTML5 game.">
+  <link rel="icon" href="/favicon.svg">
+  <script type="module" src="/src/home.ts"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Skippa</a>
+    <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
+  </header>
+  <main class="doc">
+    <h1>Add Skippa to your game</h1>
+    <p>Call it when a level starts and when it ends. It pays half a cent if the player wants to skip, and shows your ad if not.</p>
+    <pre><code>import { connect, createLevelGate } from 'skippa-sdk';
+
+const { wallet, requestInvoice } = await connect('https://your-skippa-server.example');
+const gate = createLevelGate({
+  wallet, requestInvoice,
+  pricePerLevel: '4.04 CKB',        // or '0.005 USD' with usdPerCkb
+  sessionCap: '80.8 CKB',           // never spends more than this
+  showAd: () =&gt; myAdNetwork.show(), // the free fallback
+});
+
+gate.start(level);                       // when the level begins
+const result = await gate.level(level);  // when it ends: 'paid' or 'ad'</code></pre>
+    <p>The package is in this project's <code>sdk</code> folder and is not on npm yet. You run the Skippa server yourself. Our demo server only answers this site.</p>
+
+    <h2>What it promises the player</h2>
+    <ul>
+      <li>It pays only for a level your game started, and only once.</li>
+      <li>It never pays above the price or the session cap you set.</li>
+      <li>If the balance is short or the network fails, it shows your ad. The game never stops.</li>
+      <li>There is no call that lets a game take money. Fiber payments are sent by the payer.</li>
+    </ul>
+    <p>To ask the player each time, add a <code>choose(level)</code> function that resolves to <code>'skip'</code> or <code>'ad'</code>.</p>
+
+    <h2>Check a payment on your server</h2>
+    <pre><code>import { verifyLevelPayment } from 'skippa-sdk/server';
+
+const ok = await verifyLevelPayment({
+  nodeRpc: 'http://127.0.0.1:8227', // your game's Fiber node, kept private
+  paymentHash, session, level,
+  minAmount: 404_000_000,           // 4.04 CKB in shannons
+});</code></pre>
+    <p>It asks your own node. The session and level are written into each invoice, so one payment can't unlock a second level.</p>
+
+    <h2>How you get paid</h2>
+    <p>Each skip moves straight into your game node's side of the player's channel. When the player stops, the channel closes and your share lands in your node's CKB address.</p>
+
+    <h2>Is half a cent enough?</h2>
+    <ul>
+      <li>A thousand skips at half a cent is $5.</li>
+      <li>A thousand full-screen ads pay an estimated $1 to $6 in Indonesia, Brazil, India and Nigeria, and $12 to $25 in the US. <a href="https://revenueflex.com/blog/app-monetization-emerging-markets-strategy/" target="_blank" rel="noopener">RevenueFlex</a></li>
+      <li>Only 2 to 5% of players make an in-app purchase, by an industry rule of thumb. <a href="https://unity.com/resources/mobile-game-monetization-guide" target="_blank" rel="noopener">Unity</a></li>
+    </ul>
+    <p>So the price fits lower-paying ad markets. For US players you would charge more. Whether players pay at scale is not proven yet.</p>
+  </main>
+</body>
+</html>

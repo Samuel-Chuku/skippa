@@ -20,7 +20,7 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
   let paddle = W / 2, paddleW = 84, target = W / 2, keys = 0;
   let ball = { x: 0, y: 0, vx: 0, vy: 0 };
   let sparks: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
-  let last = 0, carry = 0;
+  let last = 0, carry = 0, paused = false, auto = false, wobble = 0;
 
   const speed = () => Math.min(400, 290 + level * 8);
 
@@ -33,7 +33,7 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
     misses = 0; sparks = [];
     serve();
   }
-  function serve() { state = 'serve'; serveAt = performance.now() + 900; }
+  function serve() { state = 'serve'; serveAt = performance.now() + (auto ? 300 : 900); }
   function launch() {
     if (state !== 'serve') return;
     const a = (Math.random() - 0.5) * 0.9;
@@ -41,7 +41,14 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
     state = 'run';
   }
 
+  // "Play for me": stay under the ball and send it towards a brick.
+  function steer() {
+    const b = bricks[0];
+    target = ball.x - (b ? Math.max(-30, Math.min(30, (b.x + BW / 2 - ball.x) * 0.22)) : 0) + wobble;
+  }
+
   function step(dt: number) {
+    if (auto) steer();
     if (keys) target = Math.max(0, Math.min(W, paddle + keys * 420 * dt * 2));
     paddle += Math.max(-900 * dt, Math.min(900 * dt, target - paddle));
     paddle = Math.max(paddleW / 2, Math.min(W - paddleW / 2, paddle));
@@ -56,6 +63,7 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
       const a = ((ball.x - paddle) / (paddleW / 2 + RADIUS)) * 1.05; // where it lands decides where it goes
       ball.vx = Math.sin(a) * speed(); ball.vy = -Math.cos(a) * speed();
       ball.y = PADDLE_Y - RADIUS - 1;
+      wobble = (Math.random() - 0.5) * 30; // never the same shot twice, or it can loop forever
     }
     if (ball.y > H + 20) { misses++; serve(); return; }
 
@@ -92,8 +100,9 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
 
   function frame(t: number) {
     const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    if (paused) { draw(); requestAnimationFrame(frame); return; }
     if (state === 'serve' && t > serveAt) launch();
-    for (carry += dt; carry >= STEP; carry -= STEP) step(STEP);
+    for (carry += dt * (auto ? 2.5 : 1); carry >= STEP; carry -= STEP) step(STEP);
     for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 500 * dt; s.life -= dt; }
     sparks = sparks.filter((s) => s.life > 0);
     draw();
@@ -119,5 +128,10 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
   addEventListener('keyup', key(false));
   addEventListener('blur', () => { held.clear(); keys = 0; });
 
-  return { load, peek: () => ({ state, level, left: bricks.length, ballX: ball.x, ballY: ball.y, bricks }) };
+  return {
+    load,
+    pause: (on: boolean) => { paused = on; },
+    autopilot: (on: boolean) => { auto = on; },
+    peek: () => ({ state, level, left: bricks.length, ballX: ball.x, ballY: ball.y, bricks }),
+  };
 }

@@ -6,7 +6,9 @@ import { createGame } from './game.ts';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const overlay = $('overlay'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally');
 const auto = $<HTMLInputElement>('auto'), autoRow = $('auto-row');
-const AD_SECONDS = 30;
+const tourBox = document.getElementById('tour');
+const inTour = tourBox !== null;
+const AD_SECONDS = inTour ? 5 : 30;
 
 let session: Session | null = null;
 let quote: Stats['quote'] = null;
@@ -15,11 +17,13 @@ let level = 1;
 let freeAds = 0;       // ads seen while playing without a demo wallet
 let busy = '';         // which button is working
 let refreshAd = () => {};
+let chosenAt = 0;      // when the player said "skip", to time the payment
+let pilot = false;     // "Play for me", tour only
 let walletGone = () => {}; // settles an open choice when the wallet closes
 
 // ---------- small helpers ----------
 type Child = Node | string | null | false;
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: Child[]) {
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Child[]) {
   const n = Object.assign(document.createElement(tag), props);
   n.append(...kids.filter((k): k is Node | string => !!k));
   return n;
@@ -55,11 +59,12 @@ function render() {
   const list: HTMLElement[] = [];
   if (!s || s.status === 'closed') list.push(button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', getWallet, !!busy));
   if (active()) {
-    if (!s!.toppedUp) list.push(button('Top up', canPay() ? '' : 'is-primary', topUp, !!busy));
+    if (!s!.toppedUp) list.push(...topUpButtons(!canPay()));
     list.push(button('Let the game overcharge me', '', overcharge, !!busy));
     list.push(button('Stop', 'is-error', stop, !!busy));
   }
-  actions.replaceChildren(...list);
+  actions.replaceChildren(...(inTour ? [] : list));
+  drawTour();
   refreshAd();
 }
 
@@ -82,8 +87,9 @@ function makeGate() {
     alreadySpent: session!.spent,
     showAd: async (n, reason) => {
       if (reason !== 'chosen') await sync().catch(() => {});
+      if (reason === 'low_balance') proof({ dry: true });
+      if (active()) void api.ad(n).then((s) => { if (active()) { session = s; render(); } }).catch(() => {});
       await playAd(reason);
-      if (active()) session = await api.ad(n).catch(() => session);
     },
     choose,
   });
@@ -124,10 +130,45 @@ function ready() {
   render();
 }
 
-async function topUp() {
+const topUpButtons = (lead: boolean) => [
+  button('Top up', lead ? 'is-primary' : '', () => void topUp(), !!busy),
+  button('Top up ₦100 by bank transfer or card', '', topUpNaira, !!busy),
+];
+
+/** The real step: the session switches to the second channel it already holds. */
+async function topUp(): Promise<boolean> {
   busy = 'topup'; render();
-  try { session = await api.topup(); say(`Topped up. Your balance is ${ckb(session.balance!)}.`); } catch { say('The top-up did not go through. Please try again.'); }
+  let ok = true;
+  try { session = await api.topup(); say(`Topped up. Your balance is ${ckb(session.balance!)}.`); } catch { ok = false; say('The top-up did not go through. Please try again.'); }
   busy = ''; render();
+  return ok;
+}
+
+// The bank or card part is simulated and says so. Only the channel switch at the end is real.
+function topUpNaira() {
+  const box = el('dialog', { className: 'fiat' });
+  const label = el('p', { className: 'demo-tag' }, 'Demo, no real payment');
+  const close = () => box.close();
+  box.addEventListener('close', () => { box.remove(); game.pause(false); });
+  const option = (value: string, checked: boolean) => el('label', { className: 'auto' }, el('input', { type: 'radio', name: 'way', value, checked }), el('span', {}, value));
+  const form = () => box.replaceChildren(label, el('h2', {}, 'Top up ₦100'),
+    option('Bank transfer', true), option('Card', false),
+    el('p', {}, 'In a live game, a payment partner takes over here. This demo asks for no details and charges nothing.'),
+    el('div', { className: 'actions' }, button('Confirm demo payment', 'is-primary', confirm), button('Cancel', '', close)));
+  async function confirm() {
+    box.replaceChildren(label, el('h2', {}, 'Top up ₦100'), el('p', { role: 'status' }, 'Simulating the payment'));
+    await sleep(1500);
+    box.replaceChildren(label, el('h2', {}, 'Top up ₦100'), el('p', { role: 'status' }, 'Simulated payment confirmed. Adding your test coins'));
+    if (!(await topUp())) { form(); return; }
+    box.replaceChildren(label, el('h2', {}, 'You can skip again'),
+      el('p', {}, `Your balance is now ${ckb(session!.balance!)}, in a second Fiber channel. That switch was real.`),
+      el('p', { className: 'fine' }, 'The demo adds a fixed amount of test coins. It is not ₦100 converted at today\'s rate.'),
+      el('div', { className: 'actions' }, button('Keep playing', 'is-primary', close)));
+  }
+  form();
+  document.body.append(box);
+  game.pause(true);
+  box.showModal();
 }
 
 // ---------- the gate at the end of each level ----------
@@ -137,7 +178,7 @@ function choose(n: number): Promise<'skip' | 'ad'> {
   if (!canPay()) return Promise.resolve('skip');
   return new Promise((resolve) => {
     walletGone = () => resolve('ad');
-    const skip = button('Skip for ½¢', 'is-primary', () => { show(`Level ${n} cleared`, el('p', {}, 'Paying')); resolve('skip'); });
+    const skip = button('Skip for ½¢', 'is-primary', () => { chosenAt = performance.now(); show(`Level ${n} cleared`, el('p', {}, 'Paying')); resolve('skip'); });
     show(`Level ${n} cleared`, skip, button(`Watch ad (${AD_SECONDS} s)`, '', () => resolve('ad')),
       el('p', { className: 'fine' }, `${ckb(session!.price)}${quote ? `, about ${cents(session!.price)} at today's CKB price` : ''}`));
     skip.focus({ preventScroll: true });
@@ -161,11 +202,11 @@ async function playAd(reason: string) {
       ? [el('p', {}, 'Topped up. You can skip again from the next level.')]
       : session!.toppedUp
         ? [el('p', { className: 'fine' }, 'This demo wallet is used up. Press Stop to get the change back.')]
-        : [button('Top up', 'is-primary', topUp, !!busy)]));
+        : inTour ? [] : topUpButtons(true)));
   };
   show('Ad break',
     WHY[reason] ? el('p', {}, WHY[reason]) : null,
-    el('div', { className: 'ad' }, el('span', {}, 'Demo ad'), left, el('span', { className: 'fine' }, 'Placeholder. A real game shows its own ad here.')),
+    el('div', { className: 'ad' }, el('span', {}, 'Demo ad'), left, el('span', { className: 'fine' }, `Placeholder. A real game shows its own ad here.${inTour ? ' Shortened to 5 s for this tour.' : ''}`)),
     foot);
   refreshAd();
   const end = performance.now() + AD_SECONDS * 1000;
@@ -177,12 +218,13 @@ async function cleared(n: number) {
   if (active()) say('');
   let result: 'paid' | 'ad' = 'ad';
   if (gate && active()) {
-    const t = performance.now();
+    chosenAt = performance.now();
     result = await gate.level(n);
     if (result === 'paid') {
-      const ms = performance.now() - t;
+      const ms = performance.now() - chosenAt;
+      proof({ payMs: Math.round(ms) });
       await sync().catch(() => {});
-      show('Ad skipped', el('p', {}, auto.checked ? `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s` : `Paid ${ckb(session!.price)}`));
+      show('Ad skipped', el('p', {}, `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`));
       await sleep(700);
     }
   } else {
@@ -214,9 +256,10 @@ async function overcharge() {
       el('p', { className: 'fine' }, 'A game can only ask. The wallet pays only for levels it saw you start.'),
     ]));
     panel.hidden = false;
+    if (ok) proof({ refused: r.attempts.length, held: r.balanceAfter! });
   } catch { say('The overcharge test could not run. Please try again.'); }
   busy = ''; render();
-  panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!inTour) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 async function stop() {
@@ -237,9 +280,11 @@ async function watchClose(began = Date.now()) {
     el('p', { className: 'big' }, `${ckb(session!.returned ?? 0)} returned`),
     el('p', { className: 'fine' }, 'Unspent test coins go back to the hosted demo wallet.'),
     line, bar, clock, links,
+    el('p', {}, el('a', { href: `/dev/?session=${session!.id}` }, 'See what the developer earned')),
   );
   panel.hidden = false;
-  panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (inTour) { pilot = false; game.autopilot(false); drawTour(); scrollTo({ top: 0, behavior: 'smooth' }); } // the tour ends at the top
+  else panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   let poll = 0;
   while (session?.status === 'closing') {
     const s = Math.max(0, Math.round((Date.now() - began) / 1000));
@@ -257,7 +302,55 @@ async function watchClose(began = Date.now()) {
   render();
 }
 
+// ---------- the seven-step tour ----------
+type Proof = { payMs?: number; refused?: number; held?: number; dry?: boolean };
+const proofKey = () => `skippa.tour.${session?.id}`;
+const proofs = (): Proof => JSON.parse(sessionStorage.getItem(proofKey()) ?? '{}');
+function proof(add: Proof) { if (session) sessionStorage.setItem(proofKey(), JSON.stringify({ ...proofs(), ...add })); }
+const tx = (hash: string, text: string) => el('a', { href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
+
+function drawTour() {
+  if (!tourBox) return;
+  const s = session, p = proofs(), open = !!s?.channels;
+  const paid = s?.levelsPaid ?? 0, ended = s?.status === 'closing' || s?.status === 'closed';
+  const left = active() ? Math.floor(s!.balance! / s!.price) : 0;
+  const hash = s?.lastPayment?.payment_hash;
+  const steps: { title: string; todo: string; done: boolean; buttons?: () => HTMLElement[]; proof: () => Child[] }[] = [
+    { title: 'Get a demo wallet', todo: 'One click. Nothing to install and nothing to sign.', done: open,
+      buttons: () => [button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', getWallet, !!busy || s?.status === 'waiting')],
+      proof: () => ['A wallet with a funded Fiber channel. ', tx(s!.channels![0].openTx, 'Opening transaction')] },
+    { title: 'Skip one ad', todo: 'Clear the level, then press "Skip for ½¢".', done: paid >= 1,
+      proof: () => [`${ckb(s!.price)} reached the game${p.payMs ? `, last one in ${(p.payMs / 1000).toFixed(2)} s` : ''}. `, hash ? el('span', { className: 'fine' }, `Payment ${hash.slice(0, 10)}… is off-chain, so it has no explorer page.`) : null] },
+    { title: 'Let it flow', todo: auto.checked ? `No more ads. ${paid} of 6 levels paid.` : 'Turn on Auto-skip and keep playing.', done: paid >= 6 || !!p.dry || !!s?.toppedUp,
+      buttons: () => (auto.checked ? [] : [button('Turn on Auto-skip', 'is-primary', () => { auto.checked = true; render(); })]),
+      proof: () => [`${plural(paid, 'level')} · ${money(s!.spent ?? 0)} · ${plural(s!.adsSeen ?? 0, 'ad')}`] },
+    { title: 'Run low', todo: left ? `${plural(left, 'skip')} left. Then the ad comes back by itself.` : 'No skips left. Clear this level and the ad comes back by itself.', done: !!p.dry || !!s?.toppedUp,
+      proof: () => [p.dry ? 'The balance ran out and the ad came back. No error, no block.' : 'You topped up before it ran out.'] },
+    { title: 'Top up', todo: 'Add test coins and skipping resumes.', done: !!s?.toppedUp, buttons: () => topUpButtons(true),
+      proof: () => ['Switched to a second channel, already open. ', s!.channels![1] ? tx(s!.channels![1].openTx, 'Its opening transaction') : null] },
+    { title: 'Try to cheat the player', todo: 'The game will bill you for 3 levels you never played.', done: !!p.refused,
+      buttons: () => [button('Let the game overcharge me', 'is-primary', overcharge, !!busy)],
+      proof: () => [`${p.refused} requests refused. The channel still holds ${ckb(p.held ?? 0)}.`] },
+    { title: 'Stop', todo: 'Close up and get the unspent balance back.', done: ended, buttons: () => [button('Stop', 'is-error', stop, !!busy)],
+      proof: () => { const c = s!.channels?.find((x) => x.closeTx); return [`${ckb(s!.returned ?? 0)} returned. `, c ? tx(c.closeTx!, 'Closing transaction') : 'Closing on chain, about a minute.']; } },
+  ];
+  // After Stop the tour is over, whichever steps were skipped.
+  const now = ended ? -1 : steps.findIndex((x) => !x.done);
+  const step = steps[now];
+  const play = el('label', { className: 'auto' }, el('input', { type: 'checkbox', checked: pilot, onchange: (e: Event) => { pilot = (e.target as HTMLInputElement).checked; game.autopilot(pilot); } }), el('span', {}, 'Play for me, faster'));
+  tourBox.replaceChildren(...keep(step ? [
+    el('div', {}, el('p', { className: 'fine' }, `Step ${now + 1} of ${steps.length}`), el('h1', {}, step.title), el('p', {}, step.todo)),
+    el('div', { className: 'actions' }, ...(step.buttons?.() ?? []), active() && play),
+  ] : [
+    el('div', {}, el('h1', {}, 'That\'s Skippa.'), el('p', {}, 'Watch the ad or skip it for half a cent. The player always decides.')),
+    el('div', { className: 'actions' }, el('a', { className: 'nes-btn is-primary', href: `/dev/?session=${s!.id}` }, 'See what the developer earned'), el('a', { className: 'nes-btn', href: '/sdk/' }, 'Add it to your game')),
+  ]));
+  $('steps').replaceChildren(...steps.map((x, i) => el('li', { className: x.done ? 'done' : i === now ? 'now' : '' },
+    el('strong', {}, x.title), x.done ? el('p', {}, ...keep(x.proof())) : null)));
+}
+
 // ---------- start ----------
+auto.addEventListener('change', render);
 const game = createGame($<HTMLCanvasElement>('game'), (n) => void cleared(n));
 if (import.meta.env.DEV) Object.assign(window, { skippaGame: game });
 

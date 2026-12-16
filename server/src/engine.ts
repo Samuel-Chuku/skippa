@@ -26,7 +26,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   let opens: number[] = [];                     // opens requested, not yet ready or failed
   let knownFailures: Set<string> | null = null;
   let backoffUntil = 0;
-  let lastPayAt = 0;
   let ticking: Promise<void> | null = null;
   let again = false;
 
@@ -88,6 +87,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       levelsPaid: receipts.length,
       adsSeen: get<{ n: number }>('SELECT count(*) n FROM ads WHERE session = ?', s.id)!.n,
       level: s.started_level,
+      lastPayment: receipts.length ? receipts.reduce((a, b) => (b.paid_at >= a.paid_at ? b : a)) : null,
       toppedUp: s.topped_up === 1,
       returned: s.returned,
       closingAt: s.closing_at,
@@ -95,7 +95,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     };
   }
 
-  function start(token: string) {
+  function start(token: string, test = false) {
     const known = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
     if (known) return view(known);
     const since = now() - 24 * 3600_000;
@@ -106,7 +106,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       throw new UserError(429, 'The queue is full right now. You can still play with ads.');
     }
     const id = randomBytes(12).toString('hex');
-    run("INSERT INTO sessions (id, token_hash, status, created_at, last_action) VALUES (?, ?, 'waiting', ?, ?)", id, sha(token), now(), now());
+    run("INSERT INTO sessions (id, token_hash, status, created_at, last_action, test) VALUES (?, ?, 'waiting', ?, ?, ?)", id, sha(token), now(), now(), test ? 1 : 0);
     seen.set(id, now());
     assign();
     return view(byId(id));
@@ -177,8 +177,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       const ms = Math.round(performance.now() - began);
       if (ms > 1000) log('slow payment', ms, 'ms, channels opening:', opens.length);
       inflight.delete(hash);
-      lastPayAt = now();
-      wake();
     });
     inflight.set(hash, job);
     return job;
@@ -344,12 +342,12 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       && now() - c.createdAt < 5 * 60_000).length;
     const waiting = get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n;
     let opening = Math.max(opens.length, pending);
-    // The node answers slowly for a few seconds after an open starts. Starting one just after a payment,
-    // or when nobody has paid for a minute, keeps that away from the next level.
-    // Someone waiting in the queue comes first.
-    const sincePay = now() - lastPayAt;
-    const goodMoment = waiting > 0 || (inflight.size === 0 && (sincePay < 3000 || sincePay > 60_000));
-    while (goodMoment && opening < cfg.maxOpening && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
+    // Starting an open can freeze the payer node for over ten seconds, and payments wait behind it.
+    // So refill while nobody is playing. A low pool can't wait, but then
+    // open one at a time. Someone in the queue needs two channels, so they get both at once.
+    const playing = get("SELECT 1 FROM sessions WHERE status = 'active' AND last_action > ? LIMIT 1", now() - cfg.quietMs) !== undefined;
+    const most = !playing || waiting > 0 ? cfg.maxOpening : free() <= cfg.poolLow ? 1 : 0;
+    while (opening < most && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
       try {
         await fiber.ensureConnected();
         await fiber.openChannel(cfg.funding);
@@ -378,10 +376,23 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     return all<Receipt>('SELECT * FROM receipts WHERE session = ? ORDER BY level', id);
   }
   function stats() {
-    const r = get<{ n: number; total: number; last: number | null }>('SELECT count(*) n, coalesce(sum(amount), 0) total, max(paid_at) last FROM receipts')!;
+    const r = get<{ n: number; total: number; last: number | null }>('SELECT count(*) n, coalesce(sum(amount), 0) total, max(paid_at) last FROM receipts WHERE session IN (SELECT id FROM sessions WHERE test = 0)')!;
     return { levelsSkipped: r.n, paidToDevelopers: r.total, lastPaidAt: r.last, freeWallets: Math.floor(free() / 2) };
   }
 
-  return { start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
+  // What the developer sees: per level, how often it was paid for and how often the ad was shown.
+  function dashboard(session: string | null) {
+    const scope = session ? 'session = ?' : 'session IN (SELECT id FROM sessions WHERE test = 0)';
+    const args = session ? [session, session] : [];
+    const levels = all<{ level: number; paid: number; ads: number; earned: number }>(`
+      SELECT level, sum(paid) paid, sum(ad) ads, sum(amount) earned FROM (
+        SELECT level, 1 paid, 0 ad, amount FROM receipts WHERE ${scope}
+        UNION ALL SELECT level, 0, 1, 0 FROM ads WHERE ${scope}
+      ) GROUP BY level ORDER BY level LIMIT 200`, ...args);
+    const sum = (k: 'paid' | 'ads' | 'earned') => levels.reduce((n, l) => n + l[k], 0);
+    return { levels, paid: sum('paid'), ads: sum('ads'), earned: sum('earned') };
+  }
+
+  return { dashboard, start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

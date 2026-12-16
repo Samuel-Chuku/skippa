@@ -57,7 +57,7 @@ export async function setup(over: Partial<Config> = {}) {
   const fiber = fakeFiber();
   const store = openStore(':memory:');
   const clock = { t: Date.now() };
-  const cfg: Config = { ...defaults, poolTarget: 4, maxOpening: 4, payWaitMs: 500, ...over };
+  const cfg: Config = { ...defaults, poolTarget: 4, poolLow: 0, maxOpening: 4, payWaitMs: 500, ...over };
   const engine = createEngine(store, fiber.api, cfg, () => {}, () => clock.t);
   await engine.tick();
   await engine.tick();

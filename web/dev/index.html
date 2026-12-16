@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer dashboard | Skippa</title>
+  <meta name="description" content="What a game earns from skipped ads, level by level.">
+  <link rel="icon" href="/favicon.svg">
+  <script type="module" src="/src/dev.ts"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Skippa</a>
+    <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
+  </header>
+  <main class="doc">
+    <h1>What your game earned</h1>
+    <div class="row" id="scope"></div>
+    <dl class="hud tiles" id="tiles"></dl>
+    <p id="status" role="status"></p>
+    <section class="doc-part" id="by-level" hidden>
+      <h2>Level by level</h2>
+      <div class="scroll"><table><thead><tr><th>Level</th><th>Skips paid</th><th>Ads shown</th><th>Earned</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+    <h2>What ads would have paid</h2>
+    <label class="row">Where your players are <select id="country"></select></label>
+    <div id="compare"></div>
+    <p class="fine">Ad rates are an industry estimate: one range for Indonesia, Brazil, India and Nigeria together, and one for the US. The source gives no method or split by country. <a href="https://revenueflex.com/blog/app-monetization-emerging-markets-strategy/" target="_blank" rel="noopener">RevenueFlex, May 2026</a></p>
+  </main>
+</body>
+</html>
