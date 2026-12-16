@@ -4,11 +4,12 @@
   "type": "module",
   "workspaces": [
     "server",
+    "sdk",
     "web"
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "typecheck": "tsc -p server"
+    "typecheck": "tsc -p server && tsc -p web"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

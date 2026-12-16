@@ -211,3 +211,49 @@ test('limits: the daily cap refuses new sessions', async () => {
   engine.start(T);
   assert.throws(() => engine.start(token(2)), /used up/);
 });
+
+test('overcharge: three unplayed levels are billed, all refused, and nothing is sent', async () => {
+  const { engine, fiber, play } = await setup();
+  engine.start(T);
+  await play(T, 1);
+  const r = await engine.overcharge(T);
+  assert.deepEqual(r.attempts.map((a) => a.level), [2, 3, 4]);
+  for (const a of r.attempts) assert.deepEqual(a.result, { status: 'refused', reason: 'level_not_started' });
+  assert.equal(r.balanceBefore, r.balanceAfter);
+  assert.equal(fiber.sends.length, 1);
+  assert.equal((await play(T, 2)).status, 'paid'); // the real level still works afterwards
+});
+
+test('levels: a wallet can join mid-game, but levels cannot be jumped after that', async () => {
+  const { engine } = await setup();
+  engine.start(T);
+  engine.startLevel(T, 5);
+  assert.throws(() => engine.startLevel(T, 7), /in order/);
+  engine.startLevel(T, 6);
+});
+
+test('ads: counted once per level, and never for a paid level', async () => {
+  const { engine, play } = await setup();
+  engine.start(T);
+  await play(T, 1);
+  engine.adShown(T, 1);
+  engine.startLevel(T, 2);
+  engine.adShown(T, 2); engine.adShown(T, 2);
+  assert.equal((engine.read(T) as any).adsSeen, 1);
+});
+
+test('pool: a channel open waits for the gap after a payment instead of slowing the next one', async () => {
+  const { engine, fiber, clock, play } = await setup({ poolTarget: 2 });
+  fiber.ready = false;
+  engine.start(T);
+  await play(T, 1);
+  clock.t += 8000;
+  const before = fiber.opened;
+  for (const c of fiber.channels.values()) if (c.state !== 'ChannelReady') c.failure = 'gone';
+  clock.t += 1000;
+  await engine.tick();
+  assert.equal(fiber.opened, before);
+  clock.t += 60_000;
+  await engine.tick();
+  assert.ok(fiber.opened > before);
+});

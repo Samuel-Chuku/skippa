@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@fontsource/press-start-2p": "^5.3.1",
-    "nes.css": "^2.2.1"
+    "nes.css": "^2.2.1",
+    "skippa-sdk": "*"
   },
   "devDependencies": {
     "vite": "^8.4.4"

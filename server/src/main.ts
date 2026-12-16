@@ -38,8 +38,8 @@ void refreshQuote(); setInterval(refreshQuote, 10 * 60_000);
 void checkFunds(); setInterval(checkFunds, 5 * 60_000);
 void engine.tick(); setInterval(() => void engine.tick(), 2000);
 
-const server = createApi(engine, cfg, { allowOrigin: env.allowOrigin, trustProxy: env.trustProxy, quote: () => quote, log });
-server.listen(env.port, '127.0.0.1', () => log(`api on 127.0.0.1:${env.port}, pool target ${cfg.poolTarget}`));
+const server = createApi(engine, cfg, { allowOrigins: env.allowOrigins, trustProxy: env.trustProxy, quote: () => quote, log });
+server.listen(env.port, env.host, () => log(`api on ${env.host}:${env.port}, pool target ${cfg.poolTarget}`));
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => { server.close(); setTimeout(() => { store.close(); process.exit(0); }, 500); });

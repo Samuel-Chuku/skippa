@@ -38,13 +38,14 @@ export function loadConfig(): Config {
 }
 
 export const env = {
+  host: process.env.HOST || '127.0.0.1',
   port: num('PORT', 8787),
   dbPath: process.env.DB_PATH ?? 'data/skippa.db',
   gameRpc: process.env.GAME_RPC ?? 'http://127.0.0.1:8227',
   payerRpc: process.env.PAYER_RPC ?? 'http://127.0.0.1:8237',
   gameP2p: process.env.GAME_P2P ?? '/ip4/127.0.0.1/tcp/8228',
   ckbRpc: process.env.CKB_RPC ?? 'https://testnet.ckbapp.dev/',
-  allowOrigin: process.env.ALLOW_ORIGIN ?? '',
+  allowOrigins: (process.env.ALLOW_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean),
   trustProxy: process.env.TRUST_PROXY === '1',
   alertWebhook: process.env.ALERT_WEBHOOK_URL ?? '',
   lowFundsCkb: num('LOW_FUNDS_CKB', 2000),

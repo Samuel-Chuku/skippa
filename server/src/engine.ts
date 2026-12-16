@@ -24,8 +24,9 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   const inflight = new Map<string, Promise<PayResult>>();
   const seen = new Map<string, number>();       // queued sessions: last poll
   let opens: number[] = [];                     // opens requested, not yet ready or failed
-  const knownFailures = new Set<string>();
+  let knownFailures: Set<string> | null = null;
   let backoffUntil = 0;
+  let lastPayAt = 0;
   let ticking: Promise<void> | null = null;
   let again = false;
 
@@ -85,6 +86,8 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       balance: s.status === 'active' ? left(used.at(-1)!.id) : 0,
       spent: receipts.reduce((n, r) => n + r.amount, 0),
       levelsPaid: receipts.length,
+      adsSeen: get<{ n: number }>('SELECT count(*) n FROM ads WHERE session = ?', s.id)!.n,
+      level: s.started_level,
       toppedUp: s.topped_up === 1,
       returned: s.returned,
       closingAt: s.closing_at,
@@ -118,8 +121,9 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   // Player side: the wallet only ever pays for a level recorded here.
   function startLevel(token: string, level: number) {
     const s = active(token);
-    if (level > s.started_level + 1) throw new UserError(409, 'Levels start in order.');
-    if (level === s.started_level + 1) run('UPDATE sessions SET started_level = ? WHERE id = ?', level, s.id);
+    // The first level may be any number: a player can pick up a wallet mid-game.
+    if (s.started_level > 0 && level > s.started_level + 1) throw new UserError(409, 'Levels start in order.');
+    if (level > s.started_level) run('UPDATE sessions SET started_level = ? WHERE id = ?', level, s.id);
     return { level };
   }
 
@@ -168,7 +172,14 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     });
     if (decision === 'join') return running!;
     if (!('channel' in decision)) return decision;
-    const job = send(hash, invoiceText, decision.channel).finally(() => inflight.delete(hash));
+    const began = performance.now();
+    const job = send(hash, invoiceText, decision.channel).finally(() => {
+      const ms = Math.round(performance.now() - began);
+      if (ms > 1000) log('slow payment', ms, 'ms, channels opening:', opens.length);
+      inflight.delete(hash);
+      lastPayAt = now();
+      wake();
+    });
     inflight.set(hash, job);
     return job;
   }
@@ -215,6 +226,31 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   function verify(q: { paymentHash: string; session: string; level: number }) {
     const ok = get('SELECT 1 FROM receipts WHERE payment_hash = ? AND session = ? AND level = ?', q.paymentHash, q.session, q.level);
     return { valid: ok !== undefined };
+  }
+
+  // The game shows an ad for a level. Levels already paid are never counted.
+  function adShown(token: string, level: number) {
+    const s = active(token);
+    if (level > s.started_level) throw new UserError(409, 'That level has not started.');
+    if (!get('SELECT 1 FROM receipts WHERE session = ? AND level = ?', s.id, level)) {
+      run('INSERT OR IGNORE INTO ads VALUES (?, ?, ?)', s.id, level, now());
+    }
+    return view(byId(s.id));
+  }
+
+  // The refusal demo: the game side bills three levels nobody played, through the same pay path as a real level.
+  async function overcharge(token: string) {
+    const s = active(token);
+    const id = inUse(s).at(-1)!;
+    const balance = async () => (await fiber.channels()).find((c) => c.id === id)?.localBalance ?? null;
+    const before = await balance();
+    const attempts = [];
+    for (let level = s.started_level + 1; level <= s.started_level + 3; level++) {
+      const i = await invoice(token, level);
+      if (i.status !== 'open') continue;
+      attempts.push({ level, amount: i.amount, paymentHash: i.paymentHash, result: await pay(token, level, i.invoice) });
+    }
+    return { attempts, channel: id, balanceBefore: before, balanceAfter: await balance() };
   }
 
   // Instant: the reserve was leased with the session.
@@ -285,6 +321,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
         run("UPDATE channels SET state = 'lost' WHERE id = ?", c.id);
       }
     }
+    knownFailures ??= new Set(live.filter((n) => n.failure).map((n) => n.id)); // old news after a restart
     for (const n of live) {
       if (n.failure && !knownFailures.has(n.id)) {
         knownFailures.add(n.id);
@@ -307,7 +344,12 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       && now() - c.createdAt < 5 * 60_000).length;
     const waiting = get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n;
     let opening = Math.max(opens.length, pending);
-    while (opening < cfg.maxOpening && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
+    // The node answers slowly for a few seconds after an open starts. Starting one just after a payment,
+    // or when nobody has paid for a minute, keeps that away from the next level.
+    // Someone waiting in the queue comes first.
+    const sincePay = now() - lastPayAt;
+    const goodMoment = waiting > 0 || (inflight.size === 0 && (sincePay < 3000 || sincePay > 60_000));
+    while (goodMoment && opening < cfg.maxOpening && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
       try {
         await fiber.ensureConnected();
         await fiber.openChannel(cfg.funding);
@@ -340,6 +382,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     return { levelsSkipped: r.n, paidToDevelopers: r.total, lastPaidAt: r.last, freeWallets: Math.floor(free() / 2) };
   }
 
-  return { start, read, startLevel, invoice, pay, verify, topup, close, tick, receipts, stats };
+  return { start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

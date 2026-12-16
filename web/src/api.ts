@@ -1,0 +1,60 @@
+import type { PayResult } from 'skippa-sdk';
+
+const BASE: string = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api' : 'https://api-skippa.hirving.dev');
+export const EXPLORER = 'https://testnet.explorer.nervos.org/transaction/';
+
+export type Session = {
+  id: string; status: 'waiting' | 'active' | 'closing' | 'closed'; price: number; cap: number; position?: number;
+  balance?: number; spent?: number; levelsPaid?: number; adsSeen?: number; level?: number; toppedUp?: boolean;
+  returned?: number | null; closingAt?: number | null;
+  channels?: { id: string; openTx: string; state: string; closeTx: string | null }[];
+};
+export type Stats = { levelsSkipped: number; paidToDevelopers: number; freeWallets: number; quote: { usdPerCkb: number; at: number } | null };
+export type Overcharge = {
+  attempts: { level: number; amount: number; paymentHash: string; result: PayResult }[];
+  balanceBefore: number | null; balanceAfter: number | null;
+};
+export class ApiError extends Error { constructor(readonly code: number, message: string) { super(message); } }
+
+const KEY = 'skippa.token';
+export const token = {
+  get: () => localStorage.getItem(KEY),
+  create() {
+    const t = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(KEY, t);
+    return t;
+  },
+  clear: () => localStorage.removeItem(KEY),
+};
+
+// Every request is safe to repeat, so a dropped connection gets one more try.
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeout = 7000): Promise<T> {
+  try { return await once<T>(method, path, body, timeout); } catch (e) {
+    if (e instanceof ApiError) throw e;
+    await new Promise((r) => setTimeout(r, 400));
+    return once<T>(method, path, body, timeout);
+  }
+}
+async function once<T>(method: 'GET' | 'POST', path: string, body: unknown, timeout: number): Promise<T> {
+  const res = await fetch(BASE + path, {
+    method, signal: AbortSignal.timeout(timeout),
+    headers: token.get() ? { authorization: `Bearer ${token.get()}` } : {},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Something went wrong.');
+  return data;
+}
+
+export const api = {
+  stats: () => call<Stats>('GET', '/stats'),
+  session: () => call<Session>('GET', '/session'),
+  openSession: () => call<Session>('POST', '/session', {}),
+  startLevel: (level: number) => call('POST', '/level', { level }),
+  invoice: (level: number) => call<{ status: 'paid' } | { status: 'open'; invoice: string; amount: number }>('POST', '/invoice', { level }),
+  pay: (level: number, invoice: string) => once<PayResult>('POST', '/pay', { level, invoice }, 11_000),
+  ad: (level: number) => call<Session>('POST', '/ad', { level }),
+  topup: () => call<Session>('POST', '/topup', {}),
+  overcharge: () => call<Overcharge>('POST', '/overcharge', {}, 20_000),
+  close: () => call<Session>('POST', '/close', {}),
+};

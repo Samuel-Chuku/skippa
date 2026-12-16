@@ -41,7 +41,7 @@ const asText = (v: unknown, name: string, pattern: RegExp): string => {
   return v;
 };
 
-export function createApi(engine: Engine, cfg: Config, o: { allowOrigin: string; trustProxy: boolean; quote?: Quote; log?: (...a: unknown[]) => void }) {
+export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string[]; trustProxy: boolean; quote?: Quote; log?: (...a: unknown[]) => void }) {
   const perMinute = limiter(cfg.requestsPerIpMinute, 60_000);
   const newSessions = limiter(cfg.sessionsPerIpHour, 3600_000);
   const log = o.log ?? console.log;
@@ -50,8 +50,9 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigin: string;
     const reply = (code: number, data: unknown) => {
       res.writeHead(code, {
         'content-type': 'application/json', 'cache-control': 'no-store',
-        ...(o.allowOrigin ? {
-          'access-control-allow-origin': o.allowOrigin, 'vary': 'origin',
+        'vary': 'origin',
+        ...(o.allowOrigins.includes(req.headers.origin ?? '') ? {
+          'access-control-allow-origin': req.headers.origin, 'access-control-max-age': '7200',
           'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST',
         } : {}),
       });
@@ -89,6 +90,8 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigin: string;
             session: asText(b.session, 'session', /^[0-9a-f]{24}$/), level: asLevel(b.level),
           }));
         }
+        case 'POST /ad': return reply(200, engine.adShown(token(), asLevel((await body(req)).level)));
+        case 'POST /overcharge': return reply(200, await engine.overcharge(token()));
         case 'POST /topup': return reply(200, engine.topup(token()));
         case 'POST /close': return reply(200, engine.close(token()));
         default: throw new UserError(404, 'Not found.');

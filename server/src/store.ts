@@ -45,6 +45,8 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS receipts (
       payment_hash TEXT PRIMARY KEY, session TEXT NOT NULL, level INTEGER NOT NULL,
       amount INTEGER NOT NULL, paid_at INTEGER NOT NULL, UNIQUE (session, level));
+    CREATE TABLE IF NOT EXISTS ads (
+      session TEXT NOT NULL, level INTEGER NOT NULL, shown_at INTEGER NOT NULL, PRIMARY KEY (session, level));
   `);
   const get = <T>(sql: string, ...p: any[]) => db.prepare(sql).get(...p) as T | undefined;
   const all = <T>(sql: string, ...p: any[]) => db.prepare(sql).all(...p) as T[];

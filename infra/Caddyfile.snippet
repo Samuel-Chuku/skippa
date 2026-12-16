@@ -1,0 +1,18 @@
+# Skippa API. Added to the shared Caddy on the VPS; the API itself listens only on this Docker network's gateway.
+api-skippa.hirving.dev {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	request_body {
+		max_size 8KB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy 172.18.0.1:8787
+}

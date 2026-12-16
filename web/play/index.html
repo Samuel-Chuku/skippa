@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Play | Skippa</title>
+  <meta name="description" content="A free game where you can skip every ad for half a cent.">
+  <link rel="icon" href="/favicon.svg">
+  <script type="module" src="/src/play.ts"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Skippa</a>
+    <p id="tally" class="tally" aria-live="polite">0 levels skipped</p>
+  </header>
+  <main class="play">
+    <section class="board" aria-label="Game">
+      <canvas id="game" aria-label="Breakout game. Move with the mouse, your finger or the arrow keys."></canvas>
+      <div id="overlay" class="overlay" role="dialog" aria-modal="false" aria-labelledby="overlay-title" hidden></div>
+    </section>
+    <aside class="side">
+      <p id="notice" class="notice" role="status" hidden></p>
+      <dl id="hud" class="hud"></dl>
+      <label id="auto-row" class="auto" hidden><input id="auto" type="checkbox"> <span>Auto-skip every ad</span></label>
+      <div id="actions" class="actions"></div>
+      <section id="panel" class="panel" aria-live="polite" hidden></section>
+      <p class="fine">Payments are real, on CKB testnet with test coins. The demo wallet is hosted by us, so you don't need your own. The ad is a placeholder.</p>
+    </aside>
+  </main>
+</body>
+</html>

@@ -7,7 +7,7 @@ import { setup, token } from './fake.ts';
 
 async function serve(over = {}) {
   const ctx = await setup(over);
-  const server = createApi(ctx.engine, ctx.cfg, { allowOrigin: '', trustProxy: false, log: () => {} });
+  const server = createApi(ctx.engine, ctx.cfg, { allowOrigins: ['https://site.example'], trustProxy: false, log: () => {} });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -54,5 +54,15 @@ test('http: limits requests per address', async () => {
   try {
     await fetch(s.base + '/stats'); await fetch(s.base + '/stats');
     assert.equal((await fetch(s.base + '/stats')).status, 429);
+  } finally { s.stop(); }
+});
+
+test('http: only a listed site may call from a browser', async () => {
+  const s = await serve();
+  try {
+    const from = async (origin: string) =>
+      (await fetch(s.base + '/session', { method: 'OPTIONS', headers: { origin } })).headers.get('access-control-allow-origin');
+    assert.equal(await from('https://site.example'), 'https://site.example');
+    assert.equal(await from('https://evil.example'), null);
   } finally { s.stop(); }
 });

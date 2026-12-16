@@ -31,7 +31,8 @@ services:
     depends_on: [game, payer]
     environment:
       PORT: "8787"
-      ALLOW_ORIGIN: ${ALLOW_ORIGIN:-}
+      HOST: ${API_HOST:-127.0.0.1}
+      ALLOW_ORIGINS: ${ALLOW_ORIGINS:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes: ["./data/api:/data"]
