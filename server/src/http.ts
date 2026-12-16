@@ -67,7 +67,7 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
       const token = () => asText((req.headers.authorization ?? '').replace(/^Bearer /, ''), 'Session token', /^[0-9a-f]{64}$/);
 
       switch (`${req.method} ${url.pathname}`) {
-        case 'GET /health': return reply(200, { ok: true });
+        case 'GET /health': { const ok = engine.healthy(); return reply(ok ? 200 : 503, { ok }); }
         case 'GET /stats': return reply(200, { ...engine.stats(), quote: o.quote?.() ?? null });
         case 'GET /session': return reply(200, engine.read(token()));
         case 'GET /receipts': return reply(200, { receipts: engine.receipts(asText(url.searchParams.get('session'), 'session', /^[0-9a-f]{24}$/)) });

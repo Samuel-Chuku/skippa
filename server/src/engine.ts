@@ -26,6 +26,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   let opens: number[] = [];                     // opens requested, not yet ready or failed
   let knownFailures: Set<string> | null = null;
   let backoffUntil = 0;
+  let lastGoodPass = now();
   let ticking: Promise<void> | null = null;
   let again = false;
 
@@ -365,7 +366,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     ticking = (async () => {
       do {
         again = false;
-        try { await pass(); } catch (e) { log('tick', errText(e)); }
+        try { await pass(); lastGoodPass = now(); } catch (e) { log('tick', errText(e)); }
       } while (again);
     })().finally(() => { ticking = null; });
     return ticking;
@@ -393,6 +394,9 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     return { levels, paid: sum('paid'), ads: sum('ads'), earned: sum('earned') };
   }
 
-  return { dashboard, start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
+  /** False when the nodes have not answered for a minute. */
+  const healthy = () => now() - lastGoodPass < 60_000;
+
+  return { healthy, dashboard, start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

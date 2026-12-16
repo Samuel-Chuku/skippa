@@ -43,15 +43,15 @@ const say = (text: string) => { notice.textContent = text; notice.hidden = !text
 function render() {
   const s = session;
   const spent = s?.spent ?? 0, paid = s?.levelsPaid ?? 0, ads = (s?.adsSeen ?? 0) + freeAds;
-  tally.textContent = s?.channels ? `${plural(paid, 'level')} · ${money(spent)} · ${plural(ads, 'ad')}` : `${plural(ads, 'ad')} watched`;
+  tally.textContent = s?.channels && paid + ads === 0 ? 'Wallet ready' : s?.channels ? `${plural(paid, 'level')} · ${money(spent)} · ${plural(ads, 'ad')}` : ads ? `${plural(ads, 'ad')} watched` : 'Free to play';
 
   const cell = (label: string, value: string, sub?: string | null) => el('div', {}, el('dt', {}, label), el('dd', {}, value, sub ? el('small', {}, sub) : null));
   hud.replaceChildren(
     cell('Level', String(level)),
-    cell('Ads seen', String(ads)),
+    cell('Ads seen', ads ? String(ads) : 'None yet'),
     ...(s?.channels ? [
-      cell('Spent', money(spent), quote && ckb(spent)),
-      cell('Balance', money(s.balance ?? 0), quote && ckb(s.balance ?? 0)),
+      spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
+      s.status === 'active' ? cell('Balance', money(s.balance!), quote && ckb(s.balance!)) : cell('Balance', 'Returned'),
     ] : []),
   );
   autoRow.hidden = !active();

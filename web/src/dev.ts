@@ -35,8 +35,8 @@ function render() {
   const empty = d.paid + d.ads === 0;
   $('tiles').hidden = empty;
   $('tiles').replaceChildren(
-    tile('Earned', value === null ? ckb(d.earned) : dollars(value), value === null ? '' : `${ckb(d.earned)}, at today's price`),
-    tile('Skips paid', String(d.paid)), tile('Ads shown', String(d.ads)));
+    tile('Earned', d.paid === 0 ? 'Nothing yet' : value === null ? ckb(d.earned) : dollars(value), value === null || d.paid === 0 ? '' : `${ckb(d.earned)}, at today's price`),
+    tile('Skips paid', d.paid ? String(d.paid) : 'None yet'), tile('Ads shown', d.ads ? String(d.ads) : 'None'));
   $('status').textContent = empty
     ? (scope === 'mine' ? 'Nothing here yet. Clear a level and it shows up.' : 'No players yet. Take the tour and be the first.')
     : `Updated ${new Date(loadedAt).toLocaleTimeString()}. Testnet coins.`;

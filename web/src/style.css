@@ -105,3 +105,4 @@ body[data-tour] .board { width: min(100%, calc((100dvh - 13.5rem) * .9)); }
 }
 
 body[data-tour] .panel { order: -1; }
+.live { font-weight: 600; font-variant-numeric: tabular-nums; }

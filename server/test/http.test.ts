@@ -66,3 +66,14 @@ test('http: only a listed site may call from a browser', async () => {
     assert.equal(await from('https://evil.example'), null);
   } finally { s.stop(); }
 });
+
+test('http: health fails when the nodes stop answering', async () => {
+  const s = await serve();
+  try {
+    assert.equal((await fetch(s.base + '/health')).status, 200);
+    s.fiber.api.channels = async () => { throw new Error('down'); };
+    s.clock.t += 61_000;
+    await s.engine.tick();
+    assert.equal((await fetch(s.base + '/health')).status, 503);
+  } finally { s.stop(); }
+});

@@ -19,23 +19,32 @@ async function refreshQuote() {
   } catch (e) { log('quote', e instanceof Error ? e.message : e); }
 }
 
-let alertedAt = 0;
-async function checkFunds() {
+const alertedAt = new Map<string, number>();
+async function alert(kind: string, text: string) {
+  if (Date.now() - (alertedAt.get(kind) ?? 0) < 3600_000) return; // at most once an hour each
+  alertedAt.set(kind, Date.now());
+  log('ALERT', text);
+  if (!env.alertWebhook) return;
   try {
-    const f = await fiber.funds();
-    const low = Object.entries(f).filter(([, v]) => v < env.lowFundsCkb * CKB);
-    if (!low.length || Date.now() - alertedAt < 3600_000) return;
-    alertedAt = Date.now();
-    const text = `Skippa funds are low: ${low.map(([k, v]) => `${k} ${(v / CKB).toFixed(0)} CKB`).join(', ')}`;
-    log('ALERT', text);
-    if (env.alertWebhook) {
-      await fetch(env.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text }), signal: AbortSignal.timeout(10_000) });
-    }
+    const r = await fetch(env.alertWebhook, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: text }), signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) log('alert webhook answered', r.status);
+  } catch { log('alert webhook did not answer'); }
+}
+
+async function watch() {
+  if (!engine.healthy()) await alert('node', 'Skippa: the Fiber nodes have not answered for over a minute.');
+  else if (engine.stats().freeWallets === 0) await alert('pool', 'Skippa: no demo wallet is free right now.');
+  try {
+    const low = Object.entries(await fiber.funds()).filter(([, v]) => v < env.lowFundsCkb * CKB);
+    if (low.length) await alert('funds', `Skippa funds are low: ${low.map(([k, v]) => `${k} ${(v / CKB).toFixed(0)} CKB`).join(', ')}`);
   } catch (e) { log('funds', e instanceof Error ? e.message : 'check failed'); }
 }
 
 void refreshQuote(); setInterval(refreshQuote, 10 * 60_000);
-void checkFunds(); setInterval(checkFunds, 5 * 60_000);
+setInterval(watch, 60_000);
 void engine.tick(); setInterval(() => void engine.tick(), 2000);
 
 const server = createApi(engine, cfg, { allowOrigins: env.allowOrigins, trustProxy: env.trustProxy, quote: () => quote, log });

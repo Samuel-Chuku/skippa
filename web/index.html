@@ -9,11 +9,15 @@
   <script type="module" src="/src/home.ts"></script>
 </head>
 <body>
+  <header class="bar">
+    <a class="brand" href="/">Skippa</a>
+    <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
+  </header>
   <main class="home">
-    <p class="brand">Skippa</p>
     <h1>Free games without the ads</h1>
     <p class="lead">At every level, watch the ad or skip it for half a cent, paid instantly over Fiber.</p>
     <p><a class="nes-btn is-primary" href="/try/?wallet=1">Play without ads, no wallet</a></p>
+    <p id="live" class="live" role="status">Each skip pays the game straight away. No card, no minimum.</p>
     <p class="fine">Runs on CKB testnet with test coins. Nothing here costs you money.</p>
   </main>
 </body>
