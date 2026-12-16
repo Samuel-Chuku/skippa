@@ -79,10 +79,12 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
           const t = token();
           try { return reply(200, engine.read(t)); } catch (e) { if (!(e instanceof UserError)) throw e; }
           if (!newSessions(ip)) throw new UserError(429, 'That is a lot of demo wallets from one place. Try again later, or play with ads.');
-          return reply(200, engine.start(t, (await body(req)).test === true));
+          const b = await body(req);
+          return reply(200, (b.own === true ? engine.startOwn : engine.start)(t, b.test === true));
         }
         case 'POST /level': return reply(200, engine.startLevel(token(), asLevel((await body(req)).level)));
         case 'POST /invoice': return reply(200, await engine.invoice(token(), asLevel((await body(req)).level)));
+        case 'POST /check': return reply(200, await engine.check(token(), asLevel((await body(req)).level)));
         case 'POST /pay': {
           const b = await body(req);
           return reply(200, await engine.pay(token(), asLevel(b.level), asText(b.invoice, 'invoice', /^fibt[0-9a-z]{20,3000}$/)));

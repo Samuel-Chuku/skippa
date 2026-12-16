@@ -277,3 +277,52 @@ test('stats: test sessions stay out of the public numbers but keep their own das
   const d = engine.dashboard(null);
   assert.deepEqual([d.paid, d.ads, d.levels.length], [1, 1, 2]);
 });
+
+test('own wallet: the level opens only when the game node says the invoice is paid, and uses no pool channel', async () => {
+  const { engine, fiber, store } = await setup();
+  const s = engine.startOwn(T);
+  engine.startLevel(T, 1);
+  const i = await engine.invoice(T, 1) as any;
+  assert.deepEqual(await engine.check(T, 1), { status: 'open' });
+  assert.equal(engine.receipts(s.id).length, 0);
+  fiber.invoices.get(i.invoice)!.paid = true; // an outside wallet pays
+  assert.equal((await engine.check(T, 1)).status, 'paid');
+  assert.equal((await engine.check(T, 1)).status, 'paid');
+  assert.equal(engine.receipts(s.id).length, 1);
+  engine.startLevel(T, 2);
+  assert.deepEqual(await engine.check(T, 2), { status: 'open' });
+  assert.equal(store.all("SELECT * FROM channels WHERE state = 'leased'").length, 0);
+});
+
+test('own wallet: never touches our demo funds, and closes cleanly', async () => {
+  const { engine, fiber, clock, cfg } = await setup();
+  engine.startOwn(T); engine.startLevel(T, 1);
+  const i = await engine.invoice(T, 1) as any;
+  await assert.rejects(engine.pay(T, 1, i.invoice), /demo wallet/);
+  await assert.rejects(engine.overcharge(T), /demo wallet/);
+  assert.throws(() => engine.topup(T), /demo wallet/);
+  assert.equal(fiber.sends.length, 0);
+  assert.equal(engine.close(T).status, 'closed');
+  engine.startOwn(token(2));
+  clock.t += cfg.idleMs + 1;
+  await engine.tick();
+  assert.equal(engine.read(token(2)).status, 'closed');
+});
+
+test('own wallet: refused politely when the public network cannot reach us', async () => {
+  const { engine, fiber } = await setup();
+  fiber.inbound = 0;
+  await engine.tick();
+  assert.throws(() => engine.startOwn(T), /demo wallet still works/);
+  assert.equal(engine.stats().ownWallet, false);
+});
+
+test('own wallet: a payment that lands after the player left is still recorded, once', async () => {
+  const { engine, fiber } = await setup();
+  const s = engine.startOwn(T); engine.startLevel(T, 1);
+  const i = await engine.invoice(T, 1) as any;
+  engine.close(T);
+  fiber.invoices.get(i.invoice)!.paid = true;
+  await engine.tick(); await engine.tick();
+  assert.equal(engine.receipts(s.id).length, 1);
+});

@@ -13,7 +13,7 @@ export function fakeFiber() {
     channels, invoices, payments,
     opened: 0, closed: [] as string[], sends: [] as { hash: string; outpoint: string }[],
     payMode: 'ok' as 'ok' | 'reject' | 'timeout-but-paid',
-    ready: true, landed: true,
+    ready: true, landed: true, inbound: 15_000_000_000,
     makeInvoice(amount: number, description: string) {
       const hash = '0x' + (++n).toString(16).padStart(64, '0');
       const invoice = 'fibt' + hash.slice(2);
@@ -30,6 +30,7 @@ export function fakeFiber() {
       channels.set(id, { id, outpoint: '0x' + n.toString(16).padStart(72, '0'), state: f.ready ? 'ChannelReady' : 'AwaitingTxSignatures', localBalance: funding - defaults.reserved, closeTx: null, failure: null, createdAt: Date.now() });
     },
     async closeChannel(id) { f.closed.push(id); Object.assign(channels.get(id)!, { state: 'Closed', closeTx: '0xclose' + id }); },
+    async publicInbound() { return f.inbound; },
     async newInvoice(amount, description) { return f.makeInvoice(amount, description); },
     async parseInvoice(text) {
       const i = invoices.get(text);

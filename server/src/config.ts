@@ -25,6 +25,7 @@ export const defaults = {
   sessionsPerIpHour: 10,
   requestsPerIpMinute: 240,
   invoiceSeconds: 120,
+  ownInvoiceSeconds: 600,      // a person has to open their wallet and paste it
   payWaitMs: 10_000,
 };
 export type Config = typeof defaults;

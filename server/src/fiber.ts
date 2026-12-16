@@ -15,6 +15,8 @@ export interface Fiber {
   channels(): Promise<NodeChannel[]>;
   openChannel(funding: number): Promise<void>;
   closeChannel(id: string): Promise<void>;
+  /** The most the game node can receive from the public Fiber network right now. */
+  publicInbound(): Promise<number>;
   newInvoice(amount: number, description: string, seconds: number): Promise<{ invoice: string; paymentHash: string }>;
   parseInvoice(invoice: string): Promise<ParsedInvoice>;
   invoicePaid(paymentHash: string): Promise<boolean>;
@@ -84,6 +86,12 @@ export async function connectFiber(o: { gameRpc: string; payerRpc: string; gameP
     },
     async closeChannel(id) {
       await rpc(o.payerRpc, 'shutdown_channel', [{ channel_id: id, close_script: payerScript, fee_rate: '0x3fc' }]);
+    },
+    async publicInbound() {
+      const { channels } = await rpc(o.gameRpc, 'list_channels', [{}]);
+      return channels
+        .filter((c: any) => c.is_public && c.enabled && c.state.state_name === 'ChannelReady' && !c.funding_udt_type_script)
+        .reduce((most: number, c: any) => Math.max(most, Number(BigInt(c.remote_balance))), 0);
     },
     async newInvoice(amount, description, seconds) {
       const r = await rpc(o.gameRpc, 'new_invoice', [{

@@ -27,6 +27,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   let knownFailures: Set<string> | null = null;
   let backoffUntil = 0;
   let lastGoodPass = now();
+  let inbound = 0;                              // what outside wallets can still pay us
   let ticking: Promise<void> | null = null;
   let again = false;
 
@@ -78,6 +79,14 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       const queue = all<{ id: string }>("SELECT id FROM sessions WHERE status = 'waiting' ORDER BY created_at, rowid");
       return { ...base, position: queue.findIndex((q) => q.id === s.id) + 1 };
     }
+    if (s.own) {
+      const paid = all<Receipt>('SELECT * FROM receipts WHERE session = ? ORDER BY level', s.id);
+      return {
+        ...base, own: true, level: s.started_level, levelsPaid: paid.length, spent: paid.reduce((n, r) => n + r.amount, 0),
+        adsSeen: get<{ n: number }>('SELECT count(*) n FROM ads WHERE session = ?', s.id)!.n,
+        lastPayment: paid.length ? paid.reduce((a, b) => (b.paid_at >= a.paid_at ? b : a)) : null,
+      };
+    }
     if (!s.main) return base;
     const used = inUse(s).map(channel);
     const receipts = all<Receipt>('SELECT * FROM receipts WHERE session = ? ORDER BY level', s.id);
@@ -100,7 +109,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     const known = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
     if (known) return view(known);
     const since = now() - 24 * 3600_000;
-    if (get<{ n: number }>('SELECT count(*) n FROM sessions WHERE created_at > ?', since)!.n >= cfg.sessionsPerDay) {
+    if (get<{ n: number }>('SELECT count(*) n FROM sessions WHERE own = 0 AND created_at > ?', since)!.n >= cfg.sessionsPerDay) {
       throw new UserError(429, 'Today\'s demo wallets are used up. You can still play with ads.');
     }
     if (get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n >= cfg.maxQueue) {
@@ -112,6 +121,29 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     assign();
     return view(byId(id));
   }
+
+  // The player pays from their own Fiber wallet, so no channel is leased and nothing of ours is at stake.
+  function startOwn(token: string, test = false) {
+    const known = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
+    if (known) return view(known);
+    if (inbound < cfg.price) throw new UserError(503, 'Payments from outside wallets are not available right now. The demo wallet still works.');
+    const id = randomBytes(12).toString('hex');
+    run("INSERT INTO sessions (id, token_hash, status, created_at, last_action, test, own) VALUES (?, ?, 'active', ?, ?, ?, 1)", id, sha(token), now(), now(), test ? 1 : 0);
+    return view(byId(id));
+  }
+
+  // Asks the game's node whether an outside wallet has paid this level's invoice.
+  async function check(token: string, level: number): Promise<{ status: 'paid'; receipt: Receipt } | { status: 'open' }> {
+    const s = active(token);
+    const done = get<Receipt>('SELECT * FROM receipts WHERE session = ? AND level = ?', s.id, level);
+    if (done) return { status: 'paid', receipt: done };
+    for (const i of all<Invoice>('SELECT * FROM invoices WHERE session = ? AND level = ? ORDER BY expires_at DESC LIMIT 3', s.id, level)) {
+      if (await fiber.invoicePaid(i.payment_hash)) return { status: 'paid', receipt: writeReceipt(i.payment_hash) };
+    }
+    return { status: 'open' };
+  }
+
+  const demoOnly = (s: Session) => { if (s.own) throw new UserError(409, 'This only works with a demo wallet.'); return s; };
 
   function read(token: string) {
     const s = auth(token);
@@ -136,14 +168,15 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     const old = get<Invoice>(`SELECT i.* FROM invoices i LEFT JOIN payments p USING (payment_hash)
       WHERE i.session = ? AND i.level = ? AND (p.status = 'pending' OR (p.status IS NULL AND i.expires_at > ?)) LIMIT 1`, s.id, level, now() + 15_000);
     if (old) return { status: 'open', invoice: old.invoice, paymentHash: old.payment_hash, amount: old.amount };
-    const made = await fiber.newInvoice(cfg.price, `skippa:${s.id}:${level}`, cfg.invoiceSeconds);
-    run('INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?)', made.paymentHash, s.id, level, cfg.price, made.invoice, now() + cfg.invoiceSeconds * 1000);
+    const seconds = s.own ? cfg.ownInvoiceSeconds : cfg.invoiceSeconds;
+    const made = await fiber.newInvoice(cfg.price, `skippa:${s.id}:${level}`, seconds);
+    run('INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?)', made.paymentHash, s.id, level, cfg.price, made.invoice, now() + seconds * 1000);
     return { status: 'open', ...made, amount: cfg.price };
   }
 
   // Player side. Every refusal happens before any money can move.
   async function pay(token: string, level: number, invoiceText: string): Promise<PayResult> {
-    active(token);
+    demoOnly(active(token));
     let parsed;
     try { parsed = await fiber.parseInvoice(invoiceText); } catch (e) {
       if (e instanceof RpcError) return { status: 'refused', reason: 'wrong_invoice' };
@@ -207,16 +240,19 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     return { status: 'ad', reason: 'payment_failed' };
   }
 
+  function writeReceipt(hash: string): Receipt {
+    return tx(() => {
+      const i = get<Invoice>('SELECT * FROM invoices WHERE payment_hash = ?', hash)!;
+      run('INSERT OR IGNORE INTO receipts VALUES (?, ?, ?, ?, ?)', hash, i.session, i.level, i.amount, now());
+      run("UPDATE payments SET status = 'paid' WHERE payment_hash = ?", hash);
+      return get<Receipt>('SELECT * FROM receipts WHERE session = ? AND level = ?', i.session, i.level)!;
+    });
+  }
+
   // The receipt comes from the game node's own invoice record, never from what a client claims.
   async function settle(hash: string): Promise<PayResult | null> {
     if (await fiber.invoicePaid(hash)) {
-      return tx(() => {
-        const i = get<Invoice>('SELECT * FROM invoices WHERE payment_hash = ?', hash)!;
-        run('INSERT OR IGNORE INTO receipts VALUES (?, ?, ?, ?, ?)', hash, i.session, i.level, i.amount, now());
-        run("UPDATE payments SET status = 'paid' WHERE payment_hash = ?", hash);
-        const receipt = get<Receipt>('SELECT * FROM receipts WHERE payment_hash = ?', hash)!;
-        return { status: 'paid' as const, receipt };
-      });
+      return { status: 'paid', receipt: writeReceipt(hash) };
     }
     if ((await fiber.paymentState(hash)) === 'Failed') return fail(hash);
     return null;
@@ -239,7 +275,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
 
   // The refusal demo: the game side bills three levels nobody played, through the same pay path as a real level.
   async function overcharge(token: string) {
-    const s = active(token);
+    const s = demoOnly(active(token));
     const id = inUse(s).at(-1)!;
     const balance = async () => (await fiber.channels()).find((c) => c.id === id)?.localBalance ?? null;
     const before = await balance();
@@ -254,7 +290,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
 
   // Instant: the reserve was leased with the session.
   function topup(token: string) {
-    const s = active(token);
+    const s = demoOnly(active(token));
     run('UPDATE sessions SET topped_up = 1 WHERE id = ?', s.id);
     return view(byId(s.id));
   }
@@ -262,7 +298,8 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   function close(token: string) {
     const s = auth(token);
     if (s.status === 'waiting') run("UPDATE sessions SET status = 'closed' WHERE id = ?", s.id);
-    if (s.status === 'active') end(s);
+    if (s.status === 'active' && s.own) run("UPDATE sessions SET status = 'closed' WHERE id = ?", s.id);
+    else if (s.status === 'active') end(s);
     return view(byId(s.id));
   }
 
@@ -290,14 +327,23 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       if (!r && now() - p.created_at > (cfg.invoiceSeconds + 60) * 1000 && (await fiber.paymentState(p.payment_hash)) === null) fail(p.payment_hash);
     }
 
+    // Payments from outside wallets can land after the player closed the tab or chose the ad.
+    for (const i of all<Invoice>(`SELECT i.* FROM invoices i JOIN sessions s ON s.id = i.session
+      WHERE s.own = 1 AND i.expires_at > ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.session = i.session AND r.level = i.level)
+      ORDER BY i.expires_at DESC LIMIT 100`, now() - 120_000)) {
+      if (await fiber.invoicePaid(i.payment_hash)) writeReceipt(i.payment_hash);
+    }
+
     for (const s of all<Session>("SELECT * FROM sessions WHERE status = 'active' AND last_action < ?", now() - cfg.idleMs)) {
-      if (spentOn(s.main!) + spentOn(s.reserve!) > 0) end(s);
+      if (s.own) run("UPDATE sessions SET status = 'closed' WHERE id = ?", s.id);
+      else if (spentOn(s.main!) + spentOn(s.reserve!) > 0) end(s);
       else tx(() => {
         run("UPDATE channels SET state = 'ready', session = NULL WHERE session = ?", s.id);
         run("UPDATE sessions SET status = 'closed', returned = 0 WHERE id = ?", s.id);
       });
     }
 
+    inbound = await fiber.publicInbound();
     const live = await fiber.channels();
     const node = new Map(live.map((c) => [c.id, c]));
 
@@ -346,7 +392,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     // Starting an open can freeze the payer node for over ten seconds, and payments wait behind it.
     // So refill while nobody is playing. A low pool can't wait, but then
     // open one at a time. Someone in the queue needs two channels, so they get both at once.
-    const playing = get("SELECT 1 FROM sessions WHERE status = 'active' AND last_action > ? LIMIT 1", now() - cfg.quietMs) !== undefined;
+    const playing = get("SELECT 1 FROM sessions WHERE status = 'active' AND own = 0 AND last_action > ? LIMIT 1", now() - cfg.quietMs) !== undefined;
     const most = !playing || waiting > 0 ? cfg.maxOpening : free() <= cfg.poolLow ? 1 : 0;
     while (opening < most && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
       try {
@@ -378,7 +424,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   }
   function stats() {
     const r = get<{ n: number; total: number; last: number | null }>('SELECT count(*) n, coalesce(sum(amount), 0) total, max(paid_at) last FROM receipts WHERE session IN (SELECT id FROM sessions WHERE test = 0)')!;
-    return { levelsSkipped: r.n, paidToDevelopers: r.total, lastPaidAt: r.last, freeWallets: Math.floor(free() / 2) };
+    return { levelsSkipped: r.n, paidToDevelopers: r.total, lastPaidAt: r.last, freeWallets: Math.floor(free() / 2), ownWallet: inbound >= cfg.price };
   }
 
   // What the developer sees: per level, how often it was paid for and how often the ad was shown.
@@ -397,6 +443,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   /** False when the nodes have not answered for a minute. */
   const healthy = () => now() - lastGoodPass < 60_000;
 
-  return { healthy, dashboard, start, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
+  return { healthy, dashboard, start, startOwn, check, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

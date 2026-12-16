@@ -106,3 +106,7 @@ body[data-tour] .board { width: min(100%, calc((100dvh - 13.5rem) * .9)); }
 
 body[data-tour] .panel { order: -1; }
 .live { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.overlay { overflow-y: auto; justify-content: safe center; }
+.qr { width: min(13rem, 48%); flex: none; shape-rendering: crispEdges; }
+.overlay textarea { width: 90%; font: .75rem ui-monospace, monospace; }

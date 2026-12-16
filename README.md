@@ -10,6 +10,8 @@ Try it: https://skippa.hirving.dev/try
 
 It runs on CKB testnet with test coins. Nothing costs you money.
 
+Have a Fiber testnet wallet? On [the play page](https://skippa.hirving.dev/play), choose **Use my own Fiber wallet** and pay each level's invoice yourself.
+
 ## What is real and what is mocked
 
 | Part | Status |
@@ -19,7 +21,8 @@ It runs on CKB testnet with test coins. Nothing costs you money.
 | Topping up | Real switch to a second funded channel |
 | The ad | **Mocked.** A labelled placeholder |
 | "Top up ₦100 by bank transfer or card" | **The naira payment is mocked** and labelled "Demo, no real payment". No provider is connected and no details are asked for. The channel switch that follows is real. It adds a fixed amount of test coins, not ₦100 at a live rate |
-| Player wallets | Hosted by us. Our server runs both the player's node and the game's node, so you can try it without installing anything. Unspent coins return to our demo wallet |
+| Paying from your own Fiber wallet | Real. The payment crosses the public Fiber testnet to the game's node, and our demo wallets play no part |
+| Demo wallets | Hosted by us. Our server runs both the player's node and the game's node, so you can try it without installing anything. Unspent coins return to our demo wallet |
 | Dollar and cent amounts | CKB converted at the current CoinGecko price. Payments are in CKB |
 
 ## The problem and the bet
@@ -60,6 +63,12 @@ browser: game + skippa-sdk ──HTTPS──> Skippa API ──> game node (fnn 
 
 **Top-up uses a second channel** because fnn v0.10.1 has no documented way to add funds to an open channel. The reserve is leased at the start, so topping up is instant.
 
+**Paying from an outside wallet**
+- The game's node has a channel to a public Fiber testnet node, so any wallet with a route can pay its invoices.
+- The page shows the invoice, and the server unlocks the level only when the game's node reports it as paid.
+- We tested it with a separate node connected to a different public node. Payments took about 2 seconds, with a 0.2% network fee.
+- That channel can receive only so much before it needs refilling. If it can't cover a level, the option is hidden.
+
 **What protects the player**
 - A game can only ask. Fiber payments are sent by the payer, and the SDK has no call that takes money.
 - The wallet refuses a level that never started, a price other than the agreed one, another session's invoice, and anything past the session cap.
@@ -88,7 +97,8 @@ Also on the roadmap: a Fiber node in the player's browser, and top-ups from Ligh
 
 ## Limits
 
-- Players don't hold their own keys in this demo.
+- Players don't hold their own keys when they use a demo wallet.
+- An ordinary CKB wallet can't pay yet. It needs a Fiber channel first.
 - The only game so far is ours. The SDK is how others would join.
 - The SDK is not on npm yet, and you have to run your own Skippa server.
 
