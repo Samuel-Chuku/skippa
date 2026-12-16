@@ -28,6 +28,10 @@ make_node() { # name, p2p port, rpc port
     grep -q "^  listening_addr: \"127.0.0.1:$3\"" "$dir/config.yml" &&
     grep -q "^  chain: testnet" "$dir/config.yml" ||
     { echo "$dir/config.yml is not what we expect; stopping." >&2; exit 1; }
+  # fnn ignores opens that leave under 100 CKB spendable by default. Pool channels leave 41.
+  if [ "$1" = game ] && ! grep -q "^  open_channel_auto_accept_min_ckb_funding_amount:" "$dir/config.yml"; then
+    sed -i "s|^  chain: testnet|&\n  open_channel_auto_accept_min_ckb_funding_amount: 4000000000|" "$dir/config.yml"
+  fi
   [ -e "$dir/ckb/key" ] || openssl rand -hex 32 > "$dir/ckb/key"
 }
 

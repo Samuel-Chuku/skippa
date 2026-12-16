@@ -1,0 +1,51 @@
+const num = (name: string, fallback: number): number => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a non-negative number`);
+  return n;
+};
+
+export const CKB = 100_000_000; // shannons
+
+export const defaults = {
+  price: 404_000_000,          // 4.04 CKB per level, about half a cent
+  funding: 141 * CKB,          // payer side of each pool channel; leaves 41, enough for 10 levels
+  reserved: 100 * CKB,         // locked per side by fnn 0.10.1 (99 + 1 for the closing fee)
+  capLevels: 20,               // hard budget per session
+  poolTarget: 12,              // unleased channels to keep ready
+  maxOpening: 2,
+  openBackoffMs: 30_000,
+  idleMs: 20 * 60_000,         // no action for this long ends the session
+  queueIdleMs: 45_000,         // a queued visitor who stops polling loses the place
+  maxQueue: 50,
+  sessionsPerDay: 150,
+  sessionsPerIpHour: 10,
+  requestsPerIpMinute: 240,
+  invoiceSeconds: 120,
+  payWaitMs: 10_000,
+};
+export type Config = typeof defaults;
+
+export function loadConfig(): Config {
+  return {
+    ...defaults,
+    poolTarget: num('POOL_TARGET', defaults.poolTarget),
+    maxOpening: num('MAX_OPENING', defaults.maxOpening),
+    sessionsPerDay: num('SESSIONS_PER_DAY', defaults.sessionsPerDay),
+    sessionsPerIpHour: num('SESSIONS_PER_IP_HOUR', defaults.sessionsPerIpHour),
+  };
+}
+
+export const env = {
+  port: num('PORT', 8787),
+  dbPath: process.env.DB_PATH ?? 'data/skippa.db',
+  gameRpc: process.env.GAME_RPC ?? 'http://127.0.0.1:8227',
+  payerRpc: process.env.PAYER_RPC ?? 'http://127.0.0.1:8237',
+  gameP2p: process.env.GAME_P2P ?? '/ip4/127.0.0.1/tcp/8228',
+  ckbRpc: process.env.CKB_RPC ?? 'https://testnet.ckbapp.dev/',
+  allowOrigin: process.env.ALLOW_ORIGIN ?? '',
+  trustProxy: process.env.TRUST_PROXY === '1',
+  alertWebhook: process.env.ALERT_WEBHOOK_URL ?? '',
+  lowFundsCkb: num('LOW_FUNDS_CKB', 2000),
+};

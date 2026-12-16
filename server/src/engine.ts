@@ -1,0 +1,345 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { Config } from './config.ts';
+import { RpcError, type Fiber } from './fiber.ts';
+import type { Channel, Invoice, Payment, Receipt, Session, Store } from './store.ts';
+
+export type Refusal = 'level_not_started' | 'wrong_price' | 'wrong_invoice' | 'invoice_already_used' | 'over_budget';
+export type PayResult =
+  | { status: 'paid'; receipt: Receipt }
+  | { status: 'ad'; reason: 'low_balance' | 'payment_failed' }
+  | { status: 'refused'; reason: Refusal }
+  | { status: 'pending' };
+
+export class UserError extends Error {
+  code: number;
+  constructor(code: number, message: string) { super(message); this.code = code; }
+}
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a: unknown[]) => void = console.log, now = Date.now) {
+  const { get, all, run, tx } = store;
+  const inflight = new Map<string, Promise<PayResult>>();
+  const seen = new Map<string, number>();       // queued sessions: last poll
+  let opens: number[] = [];                     // opens requested, not yet ready or failed
+  const knownFailures = new Set<string>();
+  let backoffUntil = 0;
+  let ticking: Promise<void> | null = null;
+  let again = false;
+
+  const byId = (id: string) => get<Session>('SELECT * FROM sessions WHERE id = ?', id)!;
+  const channel = (id: string) => get<Channel>('SELECT * FROM channels WHERE id = ?', id)!;
+  const free = () => get<{ n: number }>("SELECT count(*) n FROM channels WHERE state = 'ready'")!.n;
+  const touch = (s: Session) => run('UPDATE sessions SET last_action = ? WHERE id = ?', now(), s.id);
+  const spentOn = (id: string) =>
+    get<{ n: number }>("SELECT coalesce(sum(amount), 0) n FROM payments WHERE channel = ? AND status != 'failed'", id)!.n;
+  const left = (id: string) => channel(id).capacity - spentOn(id);
+  const inUse = (s: Session) => (s.topped_up ? [s.main!, s.reserve!] : [s.main!]);
+
+  function auth(token: string): Session {
+    const s = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
+    if (!s) throw new UserError(401, 'This session is not known. Start a new one.');
+    return s;
+  }
+  function active(token: string): Session {
+    const s = auth(token);
+    if (s.status !== 'active') throw new UserError(409, `This session is ${s.status}.`);
+    touch(s);
+    return s;
+  }
+
+  // Oldest visitor first. Each gets a main channel and a reserve, or keeps waiting.
+  function assign() {
+    for (const s of all<Session>("SELECT * FROM sessions WHERE status = 'waiting' ORDER BY created_at, rowid")) {
+      if (now() - (seen.get(s.id) ?? s.created_at) > cfg.queueIdleMs) {
+        run("UPDATE sessions SET status = 'closed' WHERE id = ?", s.id);
+        seen.delete(s.id);
+        continue;
+      }
+      const leased = tx(() => {
+        const pair = all<Channel>("SELECT * FROM channels WHERE state = 'ready' ORDER BY rowid LIMIT 2");
+        if (pair.length < 2) return false;
+        for (const c of pair) run("UPDATE channels SET state = 'leased', session = ? WHERE id = ?", s.id, c.id);
+        run("UPDATE sessions SET status = 'active', main = ?, reserve = ?, last_action = ? WHERE id = ?", pair[0].id, pair[1].id, now(), s.id);
+        return true;
+      });
+      if (!leased) break;
+      seen.delete(s.id);
+      wake();
+    }
+  }
+
+  function view(s: Session) {
+    const base = { id: s.id, status: s.status, price: cfg.price, cap: cfg.price * cfg.capLevels };
+    if (s.status === 'waiting') {
+      const queue = all<{ id: string }>("SELECT id FROM sessions WHERE status = 'waiting' ORDER BY created_at, rowid");
+      return { ...base, position: queue.findIndex((q) => q.id === s.id) + 1 };
+    }
+    if (!s.main) return base;
+    const used = inUse(s).map(channel);
+    const receipts = all<Receipt>('SELECT * FROM receipts WHERE session = ? ORDER BY level', s.id);
+    return {
+      ...base,
+      balance: s.status === 'active' ? left(used.at(-1)!.id) : 0,
+      spent: receipts.reduce((n, r) => n + r.amount, 0),
+      levelsPaid: receipts.length,
+      toppedUp: s.topped_up === 1,
+      returned: s.returned,
+      closingAt: s.closing_at,
+      channels: used.map((c) => ({ id: c.id, openTx: c.outpoint.slice(0, 66), state: c.state, closeTx: c.state === 'closed' ? c.close_tx : null })),
+    };
+  }
+
+  function start(token: string) {
+    const known = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
+    if (known) return view(known);
+    const since = now() - 24 * 3600_000;
+    if (get<{ n: number }>('SELECT count(*) n FROM sessions WHERE created_at > ?', since)!.n >= cfg.sessionsPerDay) {
+      throw new UserError(429, 'Today\'s demo wallets are used up. You can still play with ads.');
+    }
+    if (get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n >= cfg.maxQueue) {
+      throw new UserError(429, 'The queue is full right now. You can still play with ads.');
+    }
+    const id = randomBytes(12).toString('hex');
+    run("INSERT INTO sessions (id, token_hash, status, created_at, last_action) VALUES (?, ?, 'waiting', ?, ?)", id, sha(token), now(), now());
+    seen.set(id, now());
+    assign();
+    return view(byId(id));
+  }
+
+  function read(token: string) {
+    const s = auth(token);
+    if (s.status === 'waiting') { seen.set(s.id, now()); assign(); }
+    return view(byId(s.id));
+  }
+
+  // Player side: the wallet only ever pays for a level recorded here.
+  function startLevel(token: string, level: number) {
+    const s = active(token);
+    if (level > s.started_level + 1) throw new UserError(409, 'Levels start in order.');
+    if (level === s.started_level + 1) run('UPDATE sessions SET started_level = ? WHERE id = ?', level, s.id);
+    return { level };
+  }
+
+  // Game side: one open invoice per level.
+  async function invoice(token: string, level: number): Promise<{ status: 'paid'; receipt: Receipt } | { status: 'open'; invoice: string; paymentHash: string; amount: number }> {
+    const s = active(token);
+    const receipt = get<Receipt>('SELECT * FROM receipts WHERE session = ? AND level = ?', s.id, level);
+    if (receipt) return { status: 'paid', receipt };
+    const old = get<Invoice>(`SELECT i.* FROM invoices i LEFT JOIN payments p USING (payment_hash)
+      WHERE i.session = ? AND i.level = ? AND (p.status = 'pending' OR (p.status IS NULL AND i.expires_at > ?)) LIMIT 1`, s.id, level, now() + 15_000);
+    if (old) return { status: 'open', invoice: old.invoice, paymentHash: old.payment_hash, amount: old.amount };
+    const made = await fiber.newInvoice(cfg.price, `skippa:${s.id}:${level}`, cfg.invoiceSeconds);
+    run('INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?)', made.paymentHash, s.id, level, cfg.price, made.invoice, now() + cfg.invoiceSeconds * 1000);
+    return { status: 'open', ...made, amount: cfg.price };
+  }
+
+  // Player side. Every refusal happens before any money can move.
+  async function pay(token: string, level: number, invoiceText: string): Promise<PayResult> {
+    active(token);
+    let parsed;
+    try { parsed = await fiber.parseInvoice(invoiceText); } catch (e) {
+      if (e instanceof RpcError) return { status: 'refused', reason: 'wrong_invoice' };
+      throw e;
+    }
+    const s = active(token); // may have changed while we waited
+    const hash = parsed.paymentHash;
+    const running = inflight.get(hash);
+    const decision = tx((): PayResult | 'join' | { channel: Channel } => {
+      const refuse = (reason: Refusal): PayResult => ({ status: 'refused', reason });
+      if (level > s.started_level) return refuse('level_not_started');
+      if (parsed.description !== `skippa:${s.id}:${level}`) {
+        return refuse(get('SELECT 1 FROM payments WHERE payment_hash = ?', hash) ? 'invoice_already_used' : 'wrong_invoice');
+      }
+      if (parsed.amount !== cfg.price) return refuse('wrong_price');
+      const receipt = get<Receipt>('SELECT * FROM receipts WHERE session = ? AND level = ?', s.id, level);
+      if (receipt) return { status: 'paid', receipt };
+      const prior = get<Payment>("SELECT * FROM payments WHERE session = ? AND level = ? AND status != 'failed'", s.id, level);
+      if (prior) return prior.payment_hash === hash && running ? 'join' : { status: 'pending' };
+      if (get('SELECT 1 FROM payments WHERE payment_hash = ?', hash)) return refuse('invoice_already_used');
+      const spent = get<{ n: number }>("SELECT coalesce(sum(amount), 0) n FROM payments WHERE session = ? AND status != 'failed'", s.id)!.n;
+      if (spent + cfg.price > cfg.price * cfg.capLevels) return refuse('over_budget');
+      const c = channel(inUse(s).at(-1)!);
+      if (c.capacity - spentOn(c.id) < cfg.price) return { status: 'ad', reason: 'low_balance' };
+      run("INSERT INTO payments VALUES (?, ?, ?, ?, ?, 'pending', ?)", hash, s.id, level, c.id, cfg.price, now());
+      return { channel: c };
+    });
+    if (decision === 'join') return running!;
+    if (!('channel' in decision)) return decision;
+    const job = send(hash, invoiceText, decision.channel).finally(() => inflight.delete(hash));
+    inflight.set(hash, job);
+    return job;
+  }
+
+  async function send(hash: string, invoiceText: string, c: Channel): Promise<PayResult> {
+    try {
+      await fiber.pay(invoiceText, cfg.price, c.outpoint);
+    } catch (e) {
+      log('pay', hash, errText(e));
+      // A clear "no" from the node is final. After a timeout the money may have moved, so leave it to reconcile.
+      if (e instanceof RpcError) return fail(hash);
+    }
+    const end = performance.now() + cfg.payWaitMs;
+    while (performance.now() < end) {
+      try {
+        const r = await settle(hash);
+        if (r) return r;
+      } catch (e) { log('settle', hash, errText(e)); await sleep(250); }
+      await sleep(20);
+    }
+    return { status: 'pending' };
+  }
+
+  function fail(hash: string): PayResult {
+    run("UPDATE payments SET status = 'failed' WHERE payment_hash = ? AND status = 'pending'", hash);
+    return { status: 'ad', reason: 'payment_failed' };
+  }
+
+  // The receipt comes from the game node's own invoice record, never from what a client claims.
+  async function settle(hash: string): Promise<PayResult | null> {
+    if (await fiber.invoicePaid(hash)) {
+      return tx(() => {
+        const i = get<Invoice>('SELECT * FROM invoices WHERE payment_hash = ?', hash)!;
+        run('INSERT OR IGNORE INTO receipts VALUES (?, ?, ?, ?, ?)', hash, i.session, i.level, i.amount, now());
+        run("UPDATE payments SET status = 'paid' WHERE payment_hash = ?", hash);
+        const receipt = get<Receipt>('SELECT * FROM receipts WHERE payment_hash = ?', hash)!;
+        return { status: 'paid' as const, receipt };
+      });
+    }
+    if ((await fiber.paymentState(hash)) === 'Failed') return fail(hash);
+    return null;
+  }
+
+  function verify(q: { paymentHash: string; session: string; level: number }) {
+    const ok = get('SELECT 1 FROM receipts WHERE payment_hash = ? AND session = ? AND level = ?', q.paymentHash, q.session, q.level);
+    return { valid: ok !== undefined };
+  }
+
+  // Instant: the reserve was leased with the session.
+  function topup(token: string) {
+    const s = active(token);
+    run('UPDATE sessions SET topped_up = 1 WHERE id = ?', s.id);
+    return view(byId(s.id));
+  }
+
+  function close(token: string) {
+    const s = auth(token);
+    if (s.status === 'waiting') run("UPDATE sessions SET status = 'closed' WHERE id = ?", s.id);
+    if (s.status === 'active') end(s);
+    return view(byId(s.id));
+  }
+
+  function end(s: Session) {
+    tx(() => {
+      const touched = inUse(s);
+      const used = touched.filter((id) => spentOn(id) > 0 || id === s.main);
+      const returned = touched.reduce((n, id) => n + left(id), 0);
+      for (const id of [s.main!, s.reserve!]) {
+        // An untouched reserve goes back to the pool as it is.
+        if (used.includes(id)) run("UPDATE channels SET state = 'closing' WHERE id = ?", id);
+        else run("UPDATE channels SET state = 'ready', session = NULL WHERE id = ?", id);
+      }
+      run("UPDATE sessions SET status = 'closing', returned = ?, closing_at = ? WHERE id = ?", returned, now(), s.id);
+    });
+    wake();
+  }
+
+  // One pass of the background job: reconcile payments, finish closes, adopt and refill channels, serve the queue.
+  async function pass() {
+    for (const p of all<Payment>("SELECT * FROM payments WHERE status = 'pending'")) {
+      if (inflight.has(p.payment_hash)) continue;
+      const r = await settle(p.payment_hash);
+      // Never sent, and the invoice has expired, so it can no longer be paid.
+      if (!r && now() - p.created_at > (cfg.invoiceSeconds + 60) * 1000 && (await fiber.paymentState(p.payment_hash)) === null) fail(p.payment_hash);
+    }
+
+    for (const s of all<Session>("SELECT * FROM sessions WHERE status = 'active' AND last_action < ?", now() - cfg.idleMs)) {
+      if (spentOn(s.main!) + spentOn(s.reserve!) > 0) end(s);
+      else tx(() => {
+        run("UPDATE channels SET state = 'ready', session = NULL WHERE session = ?", s.id);
+        run("UPDATE sessions SET status = 'closed', returned = 0 WHERE id = ?", s.id);
+      });
+    }
+
+    const live = await fiber.channels();
+    const node = new Map(live.map((c) => [c.id, c]));
+
+    for (const c of all<Channel>("SELECT * FROM channels WHERE state = 'closing'")) {
+      const n = node.get(c.id);
+      if (n?.closeTx) {
+        if (await fiber.committed(n.closeTx)) run("UPDATE channels SET state = 'closed', close_tx = ? WHERE id = ?", n.closeTx, c.id);
+      } else if (n?.state === 'ChannelReady' && now() - (c.close_sent_at ?? 0) > 60_000) {
+        if (get("SELECT 1 FROM payments WHERE channel = ? AND status = 'pending'", c.id)) continue;
+        run('UPDATE channels SET close_sent_at = ? WHERE id = ?', now(), c.id);
+        await fiber.closeChannel(c.id).catch((e) => log('close', c.id, errText(e)));
+      }
+    }
+    run(`UPDATE sessions SET status = 'closed' WHERE status = 'closing'
+      AND NOT EXISTS (SELECT 1 FROM channels WHERE session = sessions.id AND state = 'closing')`);
+
+    for (const c of all<Channel>("SELECT * FROM channels WHERE state = 'ready'")) {
+      if (node.get(c.id)?.state !== 'ChannelReady') {
+        log('ALERT pool channel is not usable', c.id);
+        run("UPDATE channels SET state = 'lost' WHERE id = ?", c.id);
+      }
+    }
+    for (const n of live) {
+      if (n.failure && !knownFailures.has(n.id)) {
+        knownFailures.add(n.id);
+        log('open failed', n.id, n.failure);
+        opens.shift();
+        backoffUntil = now() + cfg.openBackoffMs;
+      }
+      if (n.state !== 'ChannelReady' || !n.outpoint || channel(n.id)) continue;
+      if (n.localBalance !== cfg.funding - cfg.reserved) continue; // not one of ours, or already spent from
+      run("INSERT INTO channels (id, outpoint, capacity, state) VALUES (?, ?, ?, 'ready')", n.id, n.outpoint, n.localBalance);
+      opens.shift();
+      log('pool channel ready', n.id);
+    }
+    assign();
+
+    const fresh = opens.filter((t) => now() - t < 5 * 60_000);
+    if (fresh.length < opens.length) log('ALERT channel opens are stalling:', opens.length - fresh.length, 'not ready after 5 minutes');
+    opens = fresh;
+    const pending = live.filter((c) => !c.failure && !['ChannelReady', 'ShuttingDown', 'Closed', 'Stale'].includes(c.state)
+      && now() - c.createdAt < 5 * 60_000).length;
+    const waiting = get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n;
+    let opening = Math.max(opens.length, pending);
+    while (opening < cfg.maxOpening && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
+      try {
+        await fiber.ensureConnected();
+        await fiber.openChannel(cfg.funding);
+        opens.push(now());
+        opening++;
+      } catch (e) {
+        log('open', errText(e));
+        backoffUntil = now() + cfg.openBackoffMs;
+      }
+    }
+  }
+
+  function tick(): Promise<void> {
+    if (ticking) { again = true; return ticking; }
+    ticking = (async () => {
+      do {
+        again = false;
+        try { await pass(); } catch (e) { log('tick', errText(e)); }
+      } while (again);
+    })().finally(() => { ticking = null; });
+    return ticking;
+  }
+  function wake() { if (ticking) again = true; else queueMicrotask(() => void tick()); }
+
+  function receipts(id: string) {
+    return all<Receipt>('SELECT * FROM receipts WHERE session = ? ORDER BY level', id);
+  }
+  function stats() {
+    const r = get<{ n: number; total: number; last: number | null }>('SELECT count(*) n, coalesce(sum(amount), 0) total, max(paid_at) last FROM receipts')!;
+    return { levelsSkipped: r.n, paidToDevelopers: r.total, lastPaidAt: r.last, freeWallets: Math.floor(free() / 2) };
+  }
+
+  return { start, read, startLevel, invoice, pay, verify, topup, close, tick, receipts, stats };
+}
+export type Engine = ReturnType<typeof createEngine>;

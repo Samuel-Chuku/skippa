@@ -1,4 +1,4 @@
-# Two Fiber nodes on CKB testnet: the player pays, the game receives.
+# Two Fiber nodes on CKB testnet (the player pays, the game receives) and the API.
 # Host networking keeps every port on 127.0.0.1. Nothing here needs a public port.
 name: skippa
 
@@ -22,3 +22,19 @@ services:
     <<: *fnn
     container_name: skippa-payer
     volumes: ["./data/payer:/fiber"]
+  api:
+    build: ../server
+    image: skippa-api
+    container_name: skippa-api
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [game, payer]
+    environment:
+      PORT: "8787"
+      ALLOW_ORIGIN: ${ALLOW_ORIGIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes: ["./data/api:/data"]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
