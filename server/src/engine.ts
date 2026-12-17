@@ -405,9 +405,10 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     const waiting = get<{ n: number }>("SELECT count(*) n FROM sessions WHERE status = 'waiting'")!.n;
     let opening = Math.max(opens.length, pending);
     // Starting an open can freeze the payer node for over ten seconds, and payments wait behind it.
-    // So refill while nobody is playing. A low pool can't wait, but then
-    // open one at a time. Someone in the queue needs two channels, so they get both at once.
-    const playing = get("SELECT 1 FROM sessions WHERE status = 'active' AND own = 0 AND last_action > ? LIMIT 1", now() - cfg.quietMs) !== undefined;
+    // So refill only after a quiet spell. Someone who just pressed Stop may start again, and payments from
+    // players' own wallets reach the game's node, which an open slows down too. A nearly empty pool can't wait,
+    // but then open one at a time. Someone in the queue needs two channels, so they get both at once.
+    const playing = get("SELECT 1 FROM sessions WHERE last_action > ? LIMIT 1", now() - cfg.quietMs) !== undefined;
     const most = !playing || waiting > 0 ? cfg.maxOpening : free() <= cfg.poolLow ? 1 : 0;
     while (opening < most && free() + opening < cfg.poolTarget + 2 * waiting && now() >= backoffUntil) {
       try {

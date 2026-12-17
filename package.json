@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
+    "e2e": "node e2e/run.mjs",
     "typecheck": "tsc -p server && tsc -p web"
   },
   "devDependencies": {

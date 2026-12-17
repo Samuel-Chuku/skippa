@@ -1,0 +1,68 @@
+{
+  "site": "https://skippa.hirving.dev",
+  "startedAt": "2026-12-17T12:25:03.136Z",
+  "chrome": "Chromium 159.0.8154.58 Alpine Linux",
+  "node": "v24.24.0",
+  "results": [
+    {
+      "test": "first-screen-desktop",
+      "pass": true,
+      "seconds": 45.33,
+      "facts": {}
+    },
+    {
+      "test": "first-screen-phone",
+      "pass": true,
+      "seconds": 45.45,
+      "facts": {}
+    },
+    {
+      "test": "tour-desktop",
+      "pass": true,
+      "seconds": 163.65,
+      "facts": {
+        "wallet ready, s": 0.07,
+        "closed on chain, s": 79.34,
+        "closing transaction": "https://testnet.explorer.nervos.org/transaction/0xced08a429f691053c1fac8cc7aba243e71176608f359d8dd53ab143e2c2ef0e7",
+        "summary": "10 levels · 5.3¢ · 1 ad"
+      }
+    },
+    {
+      "test": "tour-phone",
+      "pass": true,
+      "seconds": 179.91,
+      "facts": {
+        "wallet ready, s": 0.07,
+        "closed on chain, s": 103.39,
+        "closing transaction": "https://testnet.explorer.nervos.org/transaction/0xd33776310fcb504e3035c33e2e1e33104af601236cb8b0bc741c8765e690cf9c",
+        "summary": "10 levels · 5.3¢ · 1 ad"
+      }
+    },
+    {
+      "test": "cube-desktop",
+      "pass": true,
+      "seconds": 22.53,
+      "facts": {
+        "first skip with a new wallet, s": 0.3,
+        "automatic skip, s": 0.27,
+        "proof": "https://skippa.hirving.dev/receipt/?h=0xe840aef526a704bbc6c94dcc642c1358bb33c27dcca1453918477ecbd92a995c"
+      }
+    },
+    {
+      "test": "cube-phone",
+      "pass": true,
+      "seconds": 22.09,
+      "facts": {
+        "first skip with a new wallet, s": 0.3,
+        "automatic skip, s": 0.28,
+        "proof": "https://skippa.hirving.dev/receipt/?h=0xb9bf96623f3b4af1ed49550be9b5a4eae043cec0e6a14a025aac5d64bbf97791"
+      }
+    },
+    {
+      "test": "joyid",
+      "pass": true,
+      "seconds": 5.19,
+      "facts": {}
+    }
+  ]
+}

@@ -25,13 +25,26 @@ test('pool: never refills while someone is playing, then refills to the target a
   assert.equal(store.all("SELECT * FROM channels WHERE state = 'ready'").length, 4);
 });
 
-test('pool: refills as soon as the player stops', async () => {
-  const { engine, fiber, play } = await setup();
+test('pool: waits for a quiet spell after the player stops, so a second game is not slowed down', async () => {
+  const { engine, fiber, play, clock, cfg } = await setup();
   engine.start(T);
   await play(T, 1);
   engine.close(T);
   await engine.tick(); await engine.tick();
+  assert.equal(fiber.opened, 4);
+  clock.t += cfg.quietMs + 1;
+  await engine.tick(); await engine.tick();
   assert.ok(fiber.opened > 4);
+});
+
+test('pool: does not refill while someone pays from their own wallet', async () => {
+  const { engine, fiber, clock, cfg } = await setup();
+  engine.start(T); engine.startLevel(T, 1);
+  clock.t += cfg.quietMs + 1;
+  const own = token(50);
+  engine.startOwn(own, false, true); engine.startLevel(own, 1);
+  await engine.tick(); await engine.tick();
+  assert.equal(fiber.opened, 4);
 });
 
 test('pool: when low it refills during play, one channel at a time', async () => {

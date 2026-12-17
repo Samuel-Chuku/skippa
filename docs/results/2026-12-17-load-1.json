@@ -1,0 +1,31 @@
+{
+  "api": "http://172.18.0.1:8787",
+  "players": 1,
+  "startedAt": "2026-12-17T12:55:17.883Z",
+  "skips": 10,
+  "medianMs": 174,
+  "p95Ms": 196,
+  "slowestMs": 196,
+  "overTwoSeconds": 0,
+  "adShownInstead": 0,
+  "problems": [],
+  "detail": [
+    {
+      "player": 1,
+      "waitedMs": 120,
+      "skips": [
+        164,
+        174,
+        185,
+        170,
+        180,
+        171,
+        181,
+        174,
+        196,
+        188
+      ],
+      "problems": []
+    }
+  ]
+}

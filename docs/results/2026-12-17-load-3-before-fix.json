@@ -1,0 +1,53 @@
+{
+  "api": "http://172.18.0.1:8787",
+  "players": 3,
+  "startedAt": "2026-12-17T12:38:08.615Z",
+  "skips": 3,
+  "medianMs": 4368,
+  "p95Ms": 4377,
+  "slowestMs": 4377,
+  "overTwelveSeconds": 0,
+  "problems": [
+    "/pay 429: Too many requests. Try again in a minute.",
+    "/close 429: Too many requests. Try again in a minute.",
+    "/pay 429: Too many requests. Try again in a minute.",
+    "/close 429: Too many requests. Try again in a minute.",
+    "/pay 429: Too many requests. Try again in a minute.",
+    "/close 429: Too many requests. Try again in a minute."
+  ],
+  "detail": [
+    {
+      "player": 1,
+      "waitedMs": 117,
+      "skips": [
+        4368
+      ],
+      "problems": [
+        "/pay 429: Too many requests. Try again in a minute.",
+        "/close 429: Too many requests. Try again in a minute."
+      ]
+    },
+    {
+      "player": 2,
+      "waitedMs": 51,
+      "skips": [
+        4377
+      ],
+      "problems": [
+        "/pay 429: Too many requests. Try again in a minute.",
+        "/close 429: Too many requests. Try again in a minute."
+      ]
+    },
+    {
+      "player": 3,
+      "waitedMs": 53,
+      "skips": [
+        4367
+      ],
+      "problems": [
+        "/pay 429: Too many requests. Try again in a minute.",
+        "/close 429: Too many requests. Try again in a minute."
+      ]
+    }
+  ]
+}

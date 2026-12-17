@@ -1,0 +1,65 @@
+{
+  "api": "http://172.18.0.1:8787",
+  "players": 3,
+  "startedAt": "2026-12-17T12:56:40.119Z",
+  "skips": 30,
+  "medianMs": 155,
+  "p95Ms": 196,
+  "slowestMs": 208,
+  "overTwoSeconds": 0,
+  "adShownInstead": 0,
+  "problems": [],
+  "detail": [
+    {
+      "player": 1,
+      "waitedMs": 120,
+      "skips": [
+        166,
+        164,
+        137,
+        103,
+        174,
+        181,
+        94,
+        149,
+        183,
+        123
+      ],
+      "problems": []
+    },
+    {
+      "player": 2,
+      "waitedMs": 59,
+      "skips": [
+        196,
+        113,
+        153,
+        155,
+        157,
+        160,
+        129,
+        152,
+        192,
+        174
+      ],
+      "problems": []
+    },
+    {
+      "player": 3,
+      "waitedMs": 62,
+      "skips": [
+        171,
+        158,
+        136,
+        124,
+        93,
+        127,
+        164,
+        101,
+        208,
+        182
+      ],
+      "problems": []
+    }
+  ]
+}

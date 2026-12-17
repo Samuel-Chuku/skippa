@@ -55,7 +55,11 @@ Measured on 16 December 2026, with both nodes on one server:
 | Opening a channel | 44 to 59 s, so channels are opened before a visitor arrives |
 | Closing a channel, until on chain | 52 to 96 s |
 
-Opening a channel can stall the payer's node for several seconds. The server refills its pool while nobody is playing, unless few wallets are left or someone is in the queue.
+With five players paying at once, the median skip took 0.19 s and the slowest 0.29 s (17 December, browserless test on the same server).
+
+Opening a channel can stall the payer's node for up to about 20 seconds. So the server refills its pool only after three quiet minutes, unless nearly every wallet is taken or someone is in the queue.
+
+[Testing and evaluation](docs/TESTING.md) has every result, how to repeat it, the problems we found, and what is not proven.
 
 ## Technical breakdown
 
@@ -124,6 +128,8 @@ Also on the roadmap: top-ups from Lightning.
 
 ## Limits
 
+- There are six demo wallets at a time. The next visitor waits in a queue, or plays with ads.
+- If a payment takes longer than 12 seconds, the player sees the ad and may still be charged for that skip. It can't happen twice for one level.
 - Players don't hold their own keys when they use a demo wallet.
 - The browser wallet needs at least 205 test CKB: a 100 CKB deposit that Fiber locks until the channel closes, at least 41 to spend, and change. Opening takes about two minutes.
 - JoyID is the only wallet the Connect button supports so far.
@@ -131,6 +137,7 @@ Also on the roadmap: top-ups from Lightning.
 - Skippa runs in our own game and one open-source game that we added it to ourselves. No outside studio uses it yet.
 - In cube composer, only the "Next level" button is held back. The game's level menu and its keyboard shortcut still move on without an ad. The game itself is made for wider screens than a phone.
 - The SDK is not on npm yet, and you have to run your own Skippa server.
+- Real phones, Safari, Firefox and a real JoyID approval are not covered by our tests. The [full list](docs/TESTING.md#what-is-not-proven) says what else is unproven.
 
 ## Run it
 
@@ -140,6 +147,7 @@ You need Node 24 or newer.
 npm install
 npm test            # server and SDK
 npm run dev -w web  # the site, using the hosted testnet API
+npm run e2e         # browser tests on the live site, with real testnet payments
 ```
 
 To run your own nodes and API on a Linux server with Docker:
@@ -158,6 +166,8 @@ Both nodes then need testnet CKB from https://faucet.nervos.org. Each pool chann
 | `sdk` | `skippa-sdk`: the level gate and the server-side payment check |
 | `server` | Sessions, channel pool, payments and receipts |
 | `web/public/games` | cube composer by David Peter, with its licence and our five lines |
+| `e2e` | Browser and load tests |
+| `docs` | Test guide and raw results |
 | `infra` | Docker setup for the two Fiber nodes and the API |
 
 ## Sources

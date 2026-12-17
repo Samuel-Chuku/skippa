@@ -1,0 +1,19 @@
+{
+  "site": "https://skippa.hirving.dev",
+  "startedAt": "2026-12-17T12:44:41.581Z",
+  "chrome": "Chromium 159.0.8154.58 Alpine Linux",
+  "node": "v24.24.0",
+  "results": [
+    {
+      "test": "wallet",
+      "pass": true,
+      "seconds": 253.23,
+      "facts": {
+        "wallet and channel ready, s": 112.23,
+        "skip 1": "Paid 4.04 CKB in 9.33 s",
+        "skip 2": "Paid 4.04 CKB in 2.59 s",
+        "closed on chain, s": 78.8
+      }
+    }
+  ]
+}

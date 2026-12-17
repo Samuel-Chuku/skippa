@@ -1,0 +1,157 @@
+{
+  "startedAt": "2026-12-16T06:57:18.155Z",
+  "game": "03526d04040a1e73cfaf4ff19a574df1318b5b5820b6741a4e2e9bbd8e132be135",
+  "payer": "0307b940810d4bf91a3f91ba8beb3985214ef55d0a280d3c3fa277c5ee8b47e300",
+  "payments": [
+    {
+      "level": 1,
+      "payment_hash": "0xf2b3e312876d7262e2ba4c8a02866eacef291479c7bf3d57677e07f9f0aec095",
+      "paidMs": 151,
+      "settledMs": 153
+    },
+    {
+      "level": 2,
+      "payment_hash": "0xf62ab68276d7581327847989808fb152a2d45018f9105b0ddac241bb8b13f9cc",
+      "paidMs": 197,
+      "settledMs": 198
+    },
+    {
+      "level": 3,
+      "payment_hash": "0x6e8c01747cec9e34abcf0ccd91c083466679943efcdb80ddb591322b615b8792",
+      "paidMs": 191,
+      "settledMs": 193
+    },
+    {
+      "level": 4,
+      "payment_hash": "0xe7ef2bc281fa2f21cc2877ed81bf404d3be04ccec9ab1ba6a1e54b7600cb0486",
+      "paidMs": 196,
+      "settledMs": 197
+    },
+    {
+      "level": 5,
+      "payment_hash": "0x10ef88a729923609fde06f95db4f5e31dec60d3029c5ab78ef208cf1aa056ebf",
+      "paidMs": 201,
+      "settledMs": 202
+    },
+    {
+      "level": 6,
+      "payment_hash": "0x3a71413a083c8cb760be35cb5fee70609ed4500fd6f90e50bd5155173e335953",
+      "paidMs": 202,
+      "settledMs": 206
+    },
+    {
+      "level": 7,
+      "payment_hash": "0x93609ed2ada15e77eb0442d4238d0ffd129e42d5bf3a2ab4c9ca57e58103d88c",
+      "paidMs": 205,
+      "settledMs": 206
+    },
+    {
+      "level": 8,
+      "payment_hash": "0x54fa2707b7b7396441fb148582e1d4ee5656aed873f4b04bbf4fbe10cfc28d08",
+      "paidMs": 194,
+      "settledMs": 195
+    },
+    {
+      "level": 9,
+      "payment_hash": "0x82d244405384fd33b450d6df1984b1d798ae06f1dcb1c76466daefd6c5ed1a9e",
+      "paidMs": 193,
+      "settledMs": 194
+    },
+    {
+      "level": 10,
+      "payment_hash": "0x83e066bca84192e8449cea6255b5d72e8c18c4271e369495fe243a055b7a16da",
+      "paidMs": 168,
+      "settledMs": 169
+    },
+    {
+      "level": 11,
+      "payment_hash": "0x031103e4572584a96ce7a119a4d3c26c40e6f6aaecf6f7b135b53d616e66f77e",
+      "paidMs": 192,
+      "settledMs": 193
+    },
+    {
+      "level": 12,
+      "payment_hash": "0x4e9376b24cfd85207d55fa076eecf1fdfbb021cd47562ea3f63b850212c7f591",
+      "paidMs": 188,
+      "settledMs": 189
+    },
+    {
+      "level": 13,
+      "payment_hash": "0xdd5300f8fde30caff5c909deece53a4849b22a90488bf763bf52a5e7483310b8",
+      "paidMs": 192,
+      "settledMs": 193
+    },
+    {
+      "level": 14,
+      "payment_hash": "0x2011ccd34a2a97d5f5c0ac6c9772f870c7fa51d97c670e41d8d43a210b06d3ec",
+      "paidMs": 213,
+      "settledMs": 215
+    },
+    {
+      "level": 15,
+      "payment_hash": "0xe0c966745d5168ada1806e6f775f91723f8ead46697f3c4a4510ba4e18a299a4",
+      "paidMs": 191,
+      "settledMs": 192
+    },
+    {
+      "level": 16,
+      "payment_hash": "0xa7558e7598c81aee595760c10680b613122d1948b2cb9dda0857c3048386a5a5",
+      "paidMs": 191,
+      "settledMs": 192
+    },
+    {
+      "level": 17,
+      "payment_hash": "0x8ab53366341fe982751409231967171af699caec5e66d29af732e2d3337fd9fd",
+      "paidMs": 168,
+      "settledMs": 169
+    },
+    {
+      "level": 18,
+      "payment_hash": "0x48a1a7fd5ac9af24e908220a4c3fad23bdfd2f49de92b1569cd10d3c573d04a9",
+      "paidMs": 194,
+      "settledMs": 196
+    },
+    {
+      "level": 19,
+      "payment_hash": "0x0397897bc88912699d5e8522b52add84ed12b21850ff2083ec7aea12eb179ab7",
+      "paidMs": 197,
+      "settledMs": 199
+    },
+    {
+      "level": 20,
+      "payment_hash": "0x88d326b1e45e85e455f4df81566b5019abd3fb99e20b9e3893dcf9f92054e2b3",
+      "paidMs": 210,
+      "settledMs": 211
+    }
+  ],
+  "open": {
+    "channel_id": "0x7f552aa027ef2b719bf6b60a6d73dee3784abfe0095450feb94f10faac8a0095",
+    "outpoint": "0x313aff87c25bb8132f676f3d023ffc35bdad01850a79dcabdd6ca1cc104113f000000000",
+    "readySeconds": 59.4
+  },
+  "openB": {
+    "channel_id": "0x0dccb4862299b6aea9bc90111e5d8360bb9dc38d0b3e6f0b82770927bcff78fb",
+    "outpoint": "0x828494205eec34a6849308592757d9ab99a884f4b8ff05a0deb3f2d0b4015c1600000000",
+    "readySeconds": 43.9
+  },
+  "summary": {
+    "minMs": 151,
+    "medianMs": 194,
+    "maxMs": 213,
+    "under1s": 20,
+    "spentA": "80.8000",
+    "spentB": "0.0000",
+    "isolated": true
+  },
+  "close": {
+    "tx": "0x85b8fff091ea3441fd2dff546b2fe03202d76a856e1fba62898dc8e51abb588d",
+    "hashSeconds": 51.7,
+    "committedSeconds": 51.9
+  },
+  "closeB": {
+    "tx": "0x909731ffd0edb0bdb41a55bcd1127076995761e4a8bb9951047e7877bc515c4b",
+    "hashSeconds": 95.9,
+    "committedSeconds": 96.1
+  },
+  "result": "PASS"
+}
