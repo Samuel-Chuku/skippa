@@ -25,3 +25,16 @@ async function refresh() {
   }
 }
 if (line) { void refresh(); setInterval(refresh, 15_000); }
+
+// The choice in the hero. Watching the ad is free, so it plays here; skipping starts the real tour.
+const watch = document.getElementById('watch');
+watch?.addEventListener('click', () => {
+  const show = (id: string) => { for (const x of ['choice', 'ad', 'after']) document.getElementById(x)!.hidden = x !== id; };
+  const left = document.getElementById('ad-left')!;
+  let n = 5;
+  show('ad'); left.textContent = String(n);
+  const t = setInterval(() => {
+    n -= 1; left.textContent = String(n);
+    if (n === 0) { clearInterval(t); show('after'); (document.querySelector('#after a') as HTMLElement).focus(); }
+  }, 1000);
+});

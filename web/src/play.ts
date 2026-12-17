@@ -9,7 +9,7 @@ import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const overlay = $('overlay'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally'), lastSkip = $('last-skip');
+const overlay = $('overlay'), toastBox = $('toast'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally'), lastSkip = $('last-skip');
 const auto = $<HTMLInputElement>('auto'), autoRow = $('auto-row');
 const tourBox = document.getElementById('tour');
 const inTour = tourBox !== null;
@@ -29,6 +29,8 @@ let refreshAd = () => {};
 let chosenAt = 0;      // when the player said "skip", to time the payment
 let pilot = false;     // "Play for me", tour only
 let walletGone = () => {}; // settles an open choice when the wallet closes
+let rushLeft = 0;      // levels still to finish at once, for the tour's shortcut buttons
+let toastTimer = 0;
 
 // ---------- small helpers ----------
 const cents = (n: number) => (quote ? `${((n / 1e8) * quote.usdPerCkb * 100).toFixed(1)}¢` : null);
@@ -40,6 +42,13 @@ const pasted = () => own() && !my; // pays each invoice by hand from a wallet el
 const balance = () => (my ? my.channel.spendable : session!.balance!);
 const canPay = () => active() && !pasted() && balance() >= session!.price;
 const say = (text: string) => { notice.textContent = text; notice.hidden = !text; };
+/** A short notice over the game, so every paid skip is seen. */
+function toast(...kids: Child[]) {
+  toastBox.replaceChildren(...keep(kids)); toastBox.hidden = false;
+  clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toastBox.hidden = true; }, 5000);
+}
+/** Finishes the next few levels at once. Each one still pays, or shows the ad, as usual. */
+function rush(levels: number) { rushLeft = levels - 1; if (game.peek().state !== 'idle') game.finish(); render(); }
 
 const secrets = new Map<string, string>(); // from the browser wallet: only the payer learns a payment's secret
 /** A page that proves one payment. It opens in a new tab, so the game stays where it is. */
@@ -286,7 +295,10 @@ async function cleared(n: number) {
       const ms = performance.now() - chosenAt;
       proof({ payMs: Math.round(ms) });
       await sync().catch(() => {});
-      show('Ad skipped', el('p', {}, pasted() ? `${ckb(session!.price)} received from your wallet` : `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`));
+      const paidLine = pasted() ? `${ckb(session!.price)} received from your wallet` : `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`;
+      show('Ad skipped', el('p', {}, paidLine));
+      const h = session?.lastPayment?.payment_hash;
+      toast(`✓ Level ${n} skipped. ${paidLine}${!pasted() && quote ? `, about ${cents(session!.price)}` : ''}. `, h ? proofLink(h, 'See proof') : null);
       await sleep(700);
     }
   } else {
@@ -301,7 +313,10 @@ function begin(n: number) {
   hide();
   if (active()) gate?.start(n);
   game.load(n);
+  const rushing = rushLeft > 0;
+  if (rushing) rushLeft--;
   render();
+  if (rushing) setTimeout(() => game.finish(), 400);
 }
 
 // ---------- overcharge and stop ----------
@@ -389,12 +404,14 @@ function drawTour() {
     { title: 'Get a demo wallet', todo: 'One click. Nothing to install and nothing to sign.', done: open,
       buttons: () => [button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', () => void getWallet(), !!busy || s?.status === 'waiting')],
       proof: () => ['A wallet with a funded Fiber channel. ', tx(s!.channels![0].openTx, 'Opening transaction')] },
-    { title: 'Skip one ad', todo: 'Clear the level, then press "Skip for ½¢".', done: paid >= 1,
+    { title: 'Skip one ad', todo: 'Move the paddle with your mouse, finger or arrow keys to clear the level. Then press "Skip for ½¢".', done: paid >= 1,
+      buttons: () => [button('Finish this level for me', 'is-primary', () => rush(1), !!busy)],
       proof: () => [`${ckb(s!.price)} reached the game${p.payMs ? `, last one in ${(p.payMs / 1000).toFixed(2)} s` : ''}. `, hash ? proofLink(hash, 'See proof of the latest payment') : null] },
-    { title: 'Let it flow', todo: auto.checked ? `No more ads. ${paid} of 6 levels paid.` : 'Turn on Auto-skip and keep playing.', done: paid >= 6 || !!p.dry || !!s?.toppedUp,
-      buttons: () => (auto.checked ? [] : [button('Turn on Auto-skip', 'is-primary', () => { auto.checked = true; render(); })]),
+    { title: 'Skip every ad', todo: auto.checked ? `Auto-skip is on: each level is paid by itself, with no ad and nothing to press. ${paid} of 6 levels paid.` : 'Turn on Auto-skip and every level is paid by itself, with no ad and nothing to press.', done: paid >= 6 || !!p.dry || !!s?.toppedUp,
+      buttons: () => (auto.checked ? [button(rushLeft ? 'Skipping levels' : 'Skip the next 5 levels', 'is-primary', () => rush(5), !!rushLeft)] : [button('Turn on Auto-skip', 'is-primary', () => { auto.checked = true; render(); }), button('Turn on and skip 5 levels', '', () => { auto.checked = true; rush(5); })]),
       proof: () => [`${plural(paid, 'level')} · ${money(s!.spent ?? 0)} · ${plural(s!.adsSeen ?? 0, 'ad')}`] },
-    { title: 'Run low', todo: left ? `${plural(left, 'skip')} left. Then the ad comes back by itself.` : 'No skips left. Clear this level and the ad comes back by itself.', done: !!p.dry || !!s?.toppedUp,
+    { title: 'Run out of coins', todo: left ? `The demo wallet has ${plural(left, 'skip')} left. When it runs out, the ad comes back by itself and the game goes on.` : 'No skips left. Finish this level and the ad comes back by itself.', done: !!p.dry || !!s?.toppedUp,
+      buttons: () => [button(rushLeft ? 'Spending' : left ? 'Spend the rest now' : 'Finish this level for me', 'is-primary', () => rush(left + 1), !!rushLeft || !!busy)],
       proof: () => [p.dry ? 'The balance ran out and the ad came back. No error, no block.' : 'You topped up before it ran out.'] },
     { title: 'Top up', todo: 'Add test coins and skipping resumes.', done: !!s?.toppedUp, buttons: () => topUpButtons(true),
       proof: () => ['Switched to a second channel, already open. ', s!.channels![1] ? tx(s!.channels![1].openTx, 'Its opening transaction') : null] },

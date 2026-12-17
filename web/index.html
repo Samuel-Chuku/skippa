@@ -13,12 +13,80 @@
     <a class="brand" href="/">Skippa</a>
     <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
   </header>
-  <main class="home">
-    <h1>Free games without the ads</h1>
-    <p class="lead">At every level, watch the ad or skip it for half a cent, paid instantly over Fiber.</p>
-    <p><a class="nes-btn is-primary" href="/try/?wallet=1">Play without ads, no wallet</a></p>
-    <p id="live" class="live" role="status">Each skip pays the game straight away. No card, no minimum.</p>
-    <p class="fine">Runs on CKB testnet with test coins. Nothing here costs you money.</p>
+  <main class="landing">
+    <section class="hero">
+      <div class="hero-text">
+        <h1>Free games without the ads</h1>
+        <p class="lead">At every level, watch the ad or skip it for half a cent, paid instantly over Fiber.</p>
+        <p><a class="nes-btn is-primary" href="/try/?wallet=1">Play without ads, no wallet</a></p>
+        <p id="live" class="live" role="status">Each skip pays the game straight away. No card, no minimum.</p>
+        <p class="fine">Runs on CKB testnet with test coins. Nothing here costs you money.</p>
+      </div>
+      <figure class="screen" aria-label="What a player sees when a level ends">
+        <div class="bricks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="choice" class="choice">
+          <p class="screen-title">Level 3 cleared</p>
+          <p class="screen-sub">Your choice, every level:</p>
+          <a class="nes-btn is-primary" href="/try/?wallet=1">Skip for ½¢</a>
+          <button id="watch" class="nes-btn" type="button">Watch the ad, free</button>
+        </div>
+        <div id="ad" class="choice" hidden>
+          <p class="screen-title">Demo ad</p>
+          <p class="screen-big" id="ad-left">5</p>
+          <p class="screen-sub">A real game shows its own ad here.</p>
+        </div>
+        <div id="after" class="choice" hidden>
+          <p class="screen-title">Level 4</p>
+          <p class="screen-sub">That was the free way. The ad always stays free, and you never get stuck.</p>
+          <a class="nes-btn is-primary" href="/try/?wallet=1">Now try skipping</a>
+        </div>
+        <figcaption>Try it: this is the choice at the end of every level.</figcaption>
+      </figure>
+    </section>
+
+    <section class="flow" aria-labelledby="flow-title">
+      <h2 id="flow-title">What happens when you skip</h2>
+      <ol class="flow-steps">
+        <li><b>You press Skip</b><span>The level ends and you choose. Skip, or watch the ad for free.</span></li>
+        <li><b>Half a cent moves</b><span>It goes straight to the game's maker over a Fiber channel. In our tests it took about 0.2 seconds.</span></li>
+        <li><b>The next level starts</b><span>You get a proof for every skip, so anyone can check the game was really paid.</span></li>
+      </ol>
+    </section>
+
+    <section class="who" aria-label="Who it is for">
+      <article class="who-card">
+        <h2>For players</h2>
+        <ul>
+          <li>Free games stay free. The ad is always there if you'd rather not pay.</li>
+          <li>Skip one ad or turn on Auto-skip for all of them.</li>
+          <li>You set a limit, and nothing is ever taken without your click.</li>
+          <li>No wallet needed to try. We lend you a demo one. Got your own? <a href="/play/">Connect it</a>.</li>
+        </ul>
+        <a class="nes-btn" href="/try/">Take the 5-minute tour</a>
+      </article>
+      <article class="who-card">
+        <h2>For game makers</h2>
+        <ul>
+          <li>Get paid for every level a player skips, the moment they skip it.</li>
+          <li>Skips pay you directly, with no ad network taking a cut and no waiting for a payout.</li>
+          <li>Add it to your game in a few lines. We did it to <a href="/games/cube-composer/">someone else's game</a> in five.</li>
+          <li>See what you'd earn compared with ads on the <a href="/dev/">developer page</a>.</li>
+        </ul>
+        <a class="nes-btn" href="/sdk/">Add it to your game</a>
+      </article>
+    </section>
+
+    <section class="cube" aria-labelledby="cube-title">
+      <div>
+        <h2 id="cube-title">Already in a game we didn't write</h2>
+        <p>cube composer is an open-source puzzle game by David Peter. We added Skippa without changing how it plays.</p>
+      </div>
+      <a class="nes-btn is-success" href="/games/cube-composer/">Play cube composer</a>
+    </section>
   </main>
+  <footer class="foot">
+    <p>Built for the Fiber Network "Show Me the Use Case" hackathon. Payments are real, on CKB testnet. The ad is a placeholder, and the demo wallets are run by us.</p>
+    <p><a href="https://github.com/Samuel-Chuku/skippa">Code</a> · <a href="/try/">Tour</a> · <a href="/dev/">Developers</a> · <a href="/sdk/">SDK</a></p>
+  </footer>
 </body>
 </html>

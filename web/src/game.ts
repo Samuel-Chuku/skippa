@@ -132,6 +132,8 @@ export function createGame(canvas: HTMLCanvasElement, onClear: (level: number) =
     load,
     pause: (on: boolean) => { paused = on; },
     autopilot: (on: boolean) => { auto = on; },
+    /** Clears the level at once, for players who want to see the payment, not play. */
+    finish: () => { if (state === 'idle' || !bricks.length) return; bricks = []; state = 'idle'; onClear(level); },
     peek: () => ({ state, level, left: bricks.length, ballX: ball.x, ballY: ball.y, bricks }),
   };
 }
