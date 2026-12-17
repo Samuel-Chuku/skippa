@@ -7,6 +7,8 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@ckb-ccc/core": "1.24.0",
+    "@ckb-ccc/joy-id": "1.2.8",
     "@fontsource/press-start-2p": "^5.3.1",
     "@nervosnetwork/fiber-js": "^0.10.1",
     "nes.css": "^2.2.1",

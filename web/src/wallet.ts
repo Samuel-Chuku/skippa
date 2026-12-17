@@ -1,24 +1,20 @@
 // A real Fiber node inside the player's browser. Its keys are made here and never leave this device.
 // It opens its own channel with the game and pays from it, so nobody else holds the player's coins.
 import { committed, CKB_RPC, fromAddress, onChain, toAddress, type Script } from './ckb.ts';
+import { CHANGE, CKB, KEYS, savedKeys } from './keys.ts';
+
+export { hasWallet, NEEDED } from './keys.ts';
 
 const GAME_PUBKEY = '03526d04040a1e73cfaf4ff19a574df1318b5b5820b6741a4e2e9bbd8e132be135';
 const GAME_ADDRESS = '/dns4/node-skippa.hirving.dev/tcp/443/wss/p2p/QmRYfQZxfSG61yWtTDnjVrbbbbfiQMB6HBs3c2Bx1LkdKZ';
-const KEYS = 'skippa.wallet';
 
-export const CKB = 100_000_000;
-const SMALLEST = 141 * CKB;    // the least our game node accepts
 const LARGEST = 241 * CKB;     // enough for about 34 skips
-const CHANGE = 63 * CKB;       // a CKB coin cannot be smaller than 61, plus room for the fee
-export const NEEDED = SMALLEST + CHANGE;
 
 const hex = (n: number): `0x${string}` => `0x${BigInt(Math.floor(n)).toString(16)}`;
 const num = (h: string) => Number(BigInt(h));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const toHex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16));
 
-export const hasWallet = () => localStorage.getItem(KEYS) !== null;
 /** Browsers only let a page run the node when it is isolated and this is the only tab doing so. */
 export const canRun = () => typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated && 'locks' in navigator;
 
@@ -38,13 +34,8 @@ export async function startWallet() {
   if (!canRun()) throw new WalletError('This browser cannot run a Fiber wallet. The demo wallet works everywhere.');
   const release = await onlyTab();
   try {
-    const { Fiber, randomSecretKey } = await import('@nervosnetwork/fiber-js');
-    let saved = localStorage.getItem(KEYS);
-    if (!saved) {
-      saved = JSON.stringify({ node: toHex(randomSecretKey()), ckb: toHex(randomSecretKey()) });
-      localStorage.setItem(KEYS, saved);
-    }
-    const keys = JSON.parse(saved) as { node: string; ckb: string };
+    const { Fiber } = await import('@nervosnetwork/fiber-js');
+    const keys = savedKeys();
     const fiber = new Fiber();
     // It only ever talks to the game, so it needs no public nodes and announces nothing.
     const config = fiber.getDefaultConfig('testnet', CKB_RPC)
@@ -117,6 +108,19 @@ export async function startWallet() {
         const script = to ? fromAddress(to) : lock;
         if (!script) throw new WalletError('That is not a CKB testnet address. It should start with ckt1.');
         await settled(() => fiber.shutdownChannel({ channel_id: id, close_script: script, fee_rate: '0x3fc' }), 20_000);
+      },
+      /** Sends every on-chain coin this wallet holds to the given address. Null when there is too little to send. */
+      async sweep(to: string): Promise<string | null> {
+        const script = fromAddress(to);
+        if (!script) return null;
+        const { ccc } = await import('@ckb-ccc/core');
+        const signer = new ccc.SignerCkbPrivateKey(new ccc.ClientPublicTestnet({ url: CKB_RPC }), `0x${keys.ckb}`);
+        const smallest = (8 + 33 + (script.args.length - 2) / 2) * CKB; // the least a coin at that address can hold
+        if (await onChain(lock) < smallest + CKB / 100) return null;
+        const t = ccc.Transaction.from({ outputs: [{ lock: { codeHash: script.code_hash, hashType: script.hash_type, args: script.args }, capacity: smallest }] });
+        await t.completeInputsAll(signer);
+        await t.completeFeeChangeToOutput(signer, 0, 1000);
+        return signer.sendTransaction(t);
       },
       async stop() { await fiber.stop().catch(() => {}); release(); },
     };

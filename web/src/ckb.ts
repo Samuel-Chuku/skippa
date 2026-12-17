@@ -63,4 +63,5 @@ async function rpc(method: string, params: unknown[]): Promise<any> {
 }
 export const onChain = async (s: Script): Promise<number> =>
   Number(BigInt((await rpc('get_cells_capacity', [{ script: s, script_type: 'lock', filter: { output_data_len_range: ['0x0', '0x1'] } }])).capacity));
-export const committed = async (tx: string): Promise<boolean> => (await rpc('get_transaction', [tx]))?.tx_status?.status === 'committed';
+export const txStatus = async (tx: string): Promise<string | undefined> => (await rpc('get_transaction', [tx]))?.tx_status?.status;
+export const committed = async (tx: string): Promise<boolean> => (await txStatus(tx)) === 'committed';

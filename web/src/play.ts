@@ -2,7 +2,8 @@ import './style.css';
 import { createLevelGate, type LevelGate, type PayResult } from 'skippa-sdk';
 import { api, ApiError, EXPLORER, token, type Session, type Stats } from './api.ts';
 import { createGame } from './game.ts';
-import { closeMyWallet, openMyWallet, type MyWallet } from './mywallet.ts';
+import { funding, markAble } from './keys.ts';
+import { closeMyWallet, connectButton, openMyWallet, type MyWallet } from './mywallet.ts';
 import { qr } from './qr.ts';
 import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
@@ -60,7 +61,10 @@ function render() {
 
   const list: HTMLElement[] = [];
   if (!s || s.status === 'closed') list.push(button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', () => void getWallet(), !!busy));
-  if ((!s || s.status === 'closed') && canRun()) list.push(button(busy === 'mine' ? 'Opening your wallet' : hasWallet() ? 'Open my browser wallet' : 'Make my own wallet here', '', () => void getMine(), !!busy));
+  if ((!s || s.status === 'closed') && canRun()) {
+    if (busy === 'mine' || hasWallet()) list.push(button(busy === 'mine' ? 'Opening your wallet' : 'Open my browser wallet', '', () => void getMine(), !!busy));
+    else list.push(connectButton('', !!busy));
+  }
   if ((!s || s.status === 'closed') && ownWallet) list.push(button('Use my own Fiber wallet', '', () => void getWallet(true), !!busy));
   if (own()) list.push(button('Finish', '', stop, !!busy));
   else if (active()) {
@@ -411,6 +415,7 @@ const game = createGame($<HTMLCanvasElement>('game'), (n) => void cleared(n));
 if (import.meta.env.DEV) Object.assign(window, { skippaGame: game });
 
 async function boot() {
+  if (canRun()) markAble();
   const getQuote = async (): Promise<void> => {
     await api.stats().then((s) => { quote = s.quote ?? quote; ownWallet = s.ownWallet && !inTour; render(); }).catch(() => {});
     setTimeout(getQuote, quote ? 5 * 60_000 : 10_000);
@@ -436,6 +441,8 @@ async function boot() {
     } catch (e) { if (e instanceof ApiError) token.clear(); }
   }
   begin(1);
-  if (new URLSearchParams(location.search).has('wallet')) void getWallet();
+  const asked = new URLSearchParams(location.search);
+  if (asked.has('wallet')) void getWallet();
+  else if (canRun() && !inTour && (asked.has('mine') || funding.get())) void getMine(); // back from the connect page
 }
 void boot();
