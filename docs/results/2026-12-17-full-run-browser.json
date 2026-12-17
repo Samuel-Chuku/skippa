@@ -1,0 +1,79 @@
+{
+  "site": "https://skippa.hirving.dev",
+  "startedAt": "2026-12-17T16:35:48.069Z",
+  "chrome": "Chromium 159.0.8154.58 Alpine Linux",
+  "node": "v24.24.0",
+  "results": [
+    {
+      "test": "first-screen-desktop",
+      "pass": true,
+      "seconds": 46.07,
+      "facts": {}
+    },
+    {
+      "test": "first-screen-phone",
+      "pass": true,
+      "seconds": 45.37,
+      "facts": {}
+    },
+    {
+      "test": "tour-desktop",
+      "pass": true,
+      "seconds": 135.54,
+      "facts": {
+        "wallet ready, s": 0.07,
+        "closed on chain, s": 67.35,
+        "closing transaction": "https://testnet.explorer.nervos.org/transaction/0xe2581b36b5c578a8c6d1c21facc7d272f53b9e3223c7c2c831f33ed59ec358f5",
+        "summary": "10 levels · 5.3¢ · 1 ad"
+      }
+    },
+    {
+      "test": "tour-phone",
+      "pass": true,
+      "seconds": 117.63,
+      "facts": {
+        "wallet ready, s": 0.07,
+        "closed on chain, s": 40.26,
+        "closing transaction": "https://testnet.explorer.nervos.org/transaction/0x030c3392fe027d59e80b97097efcd83fa50bf9d256fe99d69cd2032f574176ae",
+        "summary": "10 levels · 5.3¢ · 1 ad"
+      }
+    },
+    {
+      "test": "cube-desktop",
+      "pass": true,
+      "seconds": 23.58,
+      "facts": {
+        "first skip with a new wallet, s": 0.3,
+        "automatic skip, s": 0.31,
+        "proof": "https://skippa.hirving.dev/receipt/?h=0xd7fcf89b6940c156c1e8c3a27df1e6e56abcf19ff81145f92a3b6a8e1349e7df"
+      }
+    },
+    {
+      "test": "cube-phone",
+      "pass": true,
+      "seconds": 22.88,
+      "facts": {
+        "first skip with a new wallet, s": 0.38,
+        "automatic skip, s": 0.28,
+        "proof": "https://skippa.hirving.dev/receipt/?h=0xa209597509e5bd3fb9424365dd915150e55cd99b7b5832611b0c199ded6b261c"
+      }
+    },
+    {
+      "test": "joyid",
+      "pass": true,
+      "seconds": 5.48,
+      "facts": {}
+    },
+    {
+      "test": "wallet",
+      "pass": true,
+      "seconds": 203.87,
+      "facts": {
+        "wallet and channel ready, s": 55.78,
+        "skip 1": "Paid 4.04 CKB in 0.97 s",
+        "skip 2": "Paid 4.04 CKB in 0.64 s",
+        "closed on chain, s": 57.05
+      }
+    }
+  ]
+}

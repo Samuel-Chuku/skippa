@@ -47,7 +47,22 @@ The unit tests cover the money rules: one payment per level, no replay across le
 
 All of these ran on one server in a single region, with the test browser on the same server as the Fiber nodes. They leave out a real player's connection time.
 
-### Browser tests, 17 December 2026
+### Full run on the published code, 17 December 2026
+
+After the refill fix we ran everything again from a fresh copy of commit `4e4526c`. Nothing failed: 59 unit tests, all nine browser tests ([eight on the live site](results/2026-12-17-full-run-browser.json), [Connect wallet with a stand-in signer](results/2026-12-17-full-run-connect-stand-in.json)), the whole-session check, and [five players at once](results/2026-12-17-full-run-load-5.json).
+
+| Measured | Result |
+|---|---|
+| First skip in cube composer, including getting the demo wallet | 0.30 and 0.38 s |
+| Automatic skip | 0.31 and 0.28 s |
+| Skips from the browser wallet | 0.97 and 0.64 s, then 1.24 and 0.41 s with Connect wallet |
+| Browser wallet, opening its channel until ready | 56 s |
+| Connect wallet, from approval until ready | 138 s |
+| Channels closed on chain | 40 to 72 s |
+| Five players, 50 payments | Median 0.18 s, slowest 0.29 s, all paid |
+| An old payment used again for another level | Refused |
+
+### First browser tests, 17 December 2026
 
 All nine passed: [seven on the live site](results/2026-12-17-browser-live.json), [the browser wallet](results/2026-12-17-browser-wallet.json) and [Connect wallet with a stand-in signer](results/2026-12-17-connect-stand-in.json).
 
@@ -60,7 +75,7 @@ All nine passed: [seven on the live site](results/2026-12-17-browser-live.json),
 | Connect wallet, from approval until ready | 104 s |
 | Connect wallet, cost of two skips and every network fee | 8.08 CKB, of which the skips are 8.08. The fees were too small to show at four decimals |
 
-These runs came before the refill fix below. Skips from the browser wallet took 9.3 and 2.6 s in one run, and 1.2 and 0.4 s in the other. We have not measured the browser wallet again since.
+These runs came before the refill fix below. Skips from the browser wallet took 9.3 and 2.6 s in one run, and 1.2 and 0.4 s in the other.
 
 ### Several players at once, 17 December 2026
 
@@ -75,7 +90,7 @@ Each player pays for 10 levels, about one a second. That is faster than anyone c
 
 **What was wrong.** Opening a channel can freeze the payer's Fiber node for up to about 20 seconds, and payments wait behind it. The server was opening new demo channels while people played.
 
-**The fix.** It now waits for three quiet minutes, unless nearly every demo wallet is taken. After the fix, all 100 payments succeeded and none reached the 12 second limit.
+**The fix.** It now waits for three quiet minutes, unless nearly every demo wallet is taken. In the tests straight after the fix, all 100 payments succeeded and none reached the 12 second limit.
 
 In the stalled run, our load test also asked again too quickly and hit the server's request limit. We corrected that before the second round, so the two rounds differ in that one detail.
 
