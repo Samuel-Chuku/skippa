@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@fontsource/press-start-2p": "^5.3.1",
+    "@nervosnetwork/fiber-js": "^0.10.1",
     "nes.css": "^2.2.1",
     "qrcode-generator": "^2.0.4",
     "skippa-sdk": "*"

@@ -1,20 +1,9 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import type { Config } from './config.ts';
 import { UserError, type Engine } from './engine.ts';
+import { limiter } from './limit.ts';
 
 type Quote = () => { usdPerCkb: number; at: number } | null;
-
-// Fixed window per key. Entries are dropped as windows end, so memory stays bounded.
-function limiter(max: number, windowMs: number) {
-  let hits = new Map<string, number>();
-  let resetAt = 0;
-  return (key: string) => {
-    if (Date.now() >= resetAt) { hits = new Map(); resetAt = Date.now() + windowMs; }
-    const n = (hits.get(key) ?? 0) + 1;
-    hits.set(key, n);
-    return n <= max;
-  };
-}
 
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -80,7 +69,7 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
           try { return reply(200, engine.read(t)); } catch (e) { if (!(e instanceof UserError)) throw e; }
           if (!newSessions(ip)) throw new UserError(429, 'That is a lot of demo wallets from one place. Try again later, or play with ads.');
           const b = await body(req);
-          return reply(200, (b.own === true ? engine.startOwn : engine.start)(t, b.test === true));
+          return reply(200, b.own === true ? engine.startOwn(t, b.test === true, b.direct === true) : engine.start(t, b.test === true));
         }
         case 'POST /level': return reply(200, engine.startLevel(token(), asLevel((await body(req)).level)));
         case 'POST /invoice': return reply(200, await engine.invoice(token(), asLevel((await body(req)).level)));

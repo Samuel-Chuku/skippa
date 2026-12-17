@@ -315,6 +315,7 @@ test('own wallet: refused politely when the public network cannot reach us', asy
   await engine.tick();
   assert.throws(() => engine.startOwn(T), /demo wallet still works/);
   assert.equal(engine.stats().ownWallet, false);
+  assert.equal(engine.startOwn(token(7), false, true).status, 'active', 'a direct channel does not need the public network');
 });
 
 test('own wallet: a payment that lands after the player left is still recorded, once', async () => {

@@ -27,6 +27,12 @@ export const defaults = {
   invoiceSeconds: 120,
   ownInvoiceSeconds: 600,      // a person has to open their wallet and paste it
   payWaitMs: 10_000,
+  doorTotal: 40,               // browser wallets connected to the game node at once
+  doorPerIp: 3,
+  doorPerIpHour: 60,
+  doorIdleMs: 5 * 60_000,
+  outsideChannels: 15,         // channels strangers may hold with us before new wallets are refused
+  outsideChannelsHard: 25,     // and before connected ones are let go; each locks 100 CKB of ours
 };
 export type Config = typeof defaults;
 

@@ -10,7 +10,9 @@ Try it: https://skippa.hirving.dev/try
 
 It runs on CKB testnet with test coins. Nothing costs you money.
 
-Have a Fiber testnet wallet? On [the play page](https://skippa.hirving.dev/play), choose **Use my own Fiber wallet** and pay each level's invoice yourself.
+**Prefer to hold your own keys?** On [the play page](https://skippa.hirving.dev/play):
+- **Make my own wallet here** runs a real Fiber node inside your browser. Send it test CKB from any CKB wallet or the faucet, wait about two minutes for its channel, and it pays the game directly.
+- **Use my own Fiber wallet** shows an invoice at each level, to pay from a wallet you already have.
 
 ## What is real and what is mocked
 
@@ -22,6 +24,7 @@ Have a Fiber testnet wallet? On [the play page](https://skippa.hirving.dev/play)
 | The ad | **Mocked.** A labelled placeholder |
 | "Top up ₦100 by bank transfer or card" | **The naira payment is mocked** and labelled "Demo, no real payment". No provider is connected and no details are asked for. The channel switch that follows is real. It adds a fixed amount of test coins, not ₦100 at a live rate |
 | Paying from your own Fiber wallet | Real. The payment crosses the public Fiber testnet to the game's node, and our demo wallets play no part |
+| The wallet in your browser | Real. A Fiber node (fiber-js 0.10.1) with keys made and kept in your browser, and its own channel to the game |
 | Demo wallets | Hosted by us. Our server runs both the player's node and the game's node, so you can try it without installing anything. Unspent coins return to our demo wallet |
 | Dollar and cent amounts | CKB converted at the current CoinGecko price. Payments are in CKB |
 
@@ -52,6 +55,8 @@ Opening a channel can stall the payer's node for several seconds. The server ref
 ```
 browser: game + skippa-sdk ──HTTPS──> Skippa API ──> game node (fnn 0.10.1)   makes invoices, receives
                                           └────────> payer node (fnn 0.10.1)  holds demo wallets, pays
+
+browser wallet (fiber-js) ──secure WebSocket──> Skippa API (limits only) ──> game node
 ```
 
 **One session**
@@ -69,10 +74,17 @@ browser: game + skippa-sdk ──HTTPS──> Skippa API ──> game node (fnn 
 - We tested it with a separate node connected to a different public node. Payments took about 2 seconds, with a 0.2% network fee.
 - That channel can receive only so much before it needs refilling. If it can't cover a level, the option is hidden.
 
+**A wallet inside the browser**
+- The page loads fiber-js only when the player asks for it, about 7 MB.
+- The player funds the node's CKB address from any wallet. The node opens a private channel to the game and pays invoices with `send_payment`.
+- On Finish, the channel closes with `shutdown_channel` and the rest goes to any testnet address the player gives.
+- Tested from an empty browser wallet on 17 December 2026, with the browser on the same server: the channel was ready in 62 to 79 s, and skips took 0.3 to 0.9 s. On a poor home connection, some took 10 s or more.
+- The game's node has no public port. The API passes the connection through and limits it per address and in total, because each channel a stranger opens locks 100 of our CKB.
+
 **What protects the player**
 - A game can only ask. Fiber payments are sent by the payer, and the SDK has no call that takes money.
 - The wallet refuses a level that never started, a price other than the agreed one, another session's invoice, and anything past the session cap.
-- If the balance is short or the network fails, the ad plays. The game never stops.
+- If the balance is short or the network fails, the ad plays. A payment gets 12 seconds at most, so the game never stops.
 
 **What protects the developer**
 - Receipts are unique by payment hash and by session and level, so one payment can't unlock two levels.
@@ -93,12 +105,13 @@ What that depends on:
 - **USDI liquidity.** Fiber's public mainnet nodes hold no USDI yet, according to its documentation.
 - **A licensed partner** for naira, and its fees. ₦100 is a small amount for a bank or card payment, so the real minimum may have to be higher.
 
-Also on the roadmap: a Fiber node in the player's browser, and top-ups from Lightning.
+Also on the roadmap: top-ups from Lightning.
 
 ## Limits
 
 - Players don't hold their own keys when they use a demo wallet.
-- An ordinary CKB wallet can't pay yet. It needs a Fiber channel first.
+- The browser wallet needs at least 204 test CKB: a 100 CKB deposit that Fiber locks until the channel closes, at least 41 to spend, and change. Opening takes about two minutes.
+- It lives in one browser. Clearing the browser's data loses it, and an open channel can't be recovered from the key backup. It needs a desktop or recent mobile browser.
 - The only game so far is ours. The SDK is how others would join.
 - The SDK is not on npm yet, and you have to run your own Skippa server.
 

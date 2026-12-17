@@ -1,5 +1,6 @@
 import { CKB, env, loadConfig } from './config.ts';
 import { createEngine } from './engine.ts';
+import { openDoor } from './door.ts';
 import { connectFiber } from './fiber.ts';
 import { createApi } from './http.ts';
 import { openStore } from './store.ts';
@@ -34,7 +35,15 @@ async function alert(kind: string, text: string) {
   } catch { log('alert webhook did not answer'); }
 }
 
+let outside: { n: number; at: number } | null = null;
+const outsideChannels = () => (outside && Date.now() - outside.at < 60_000 ? outside.n : null);
+async function countOutside() {
+  try { outside = { n: await fiber.outsideChannels(), at: Date.now() }; } catch (e) { log('outside channels', e instanceof Error ? e.message : 'check failed'); }
+  door.enforce();
+}
+
 async function watch() {
+  if ((outsideChannels() ?? 0) >= cfg.outsideChannels) await alert('door', `Skippa: outside wallets hold ${outside!.n} channels with the game node, so new browser wallets are refused.`);
   if (!engine.healthy()) await alert('node', 'Skippa: the Fiber nodes have not answered for over a minute.');
   else if (engine.stats().freeWallets === 0) await alert('pool', 'Skippa: no demo wallet is free right now.');
   try {
@@ -48,6 +57,9 @@ setInterval(watch, 60_000);
 void engine.tick(); setInterval(() => void engine.tick(), 2000);
 
 const server = createApi(engine, cfg, { allowOrigins: env.allowOrigins, trustProxy: env.trustProxy, quote: () => quote, log });
+const [, , nodeHost, , nodePort] = env.gameP2p.split('/');
+const door = openDoor(server, cfg, { node: { host: nodeHost!, port: Number(nodePort) }, trustProxy: env.trustProxy, outsideChannels });
+void countOutside(); setInterval(countOutside, 3000);
 server.listen(env.port, env.host, () => log(`api on ${env.host}:${env.port}, pool target ${cfg.poolTarget}`));
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

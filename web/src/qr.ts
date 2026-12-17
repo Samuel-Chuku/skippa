@@ -1,7 +1,7 @@
 import make from 'qrcode-generator';
 
-/** The invoice as a QR picture, always dark on light so cameras can read it. */
-export function qr(text: string): SVGElement {
+/** Text as a QR picture, always dark on light so cameras can read it. */
+export function qr(text: string, label = 'Invoice'): SVGElement {
   const code = make(0, 'L');
   code.addData(text);
   code.make();
@@ -12,7 +12,7 @@ export function qr(text: string): SVGElement {
   svg.setAttribute('viewBox', `0 0 ${n + 4} ${n + 4}`);
   svg.setAttribute('class', 'qr');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Invoice as a QR code');
+  svg.setAttribute('aria-label', `${label} as a QR code`);
   svg.innerHTML = `<path fill="#f4f6f7" d="M0 0h${n + 4}v${n + 4}H0z"/><path fill="#14171a" d="${d}"/>`;
   return svg;
 }

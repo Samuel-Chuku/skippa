@@ -123,10 +123,11 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   }
 
   // The player pays from their own Fiber wallet, so no channel is leased and nothing of ours is at stake.
-  function startOwn(token: string, test = false) {
+  /** direct: the player has a channel with our node, so the public network does not matter. */
+  function startOwn(token: string, test = false, direct = false) {
     const known = get<Session>('SELECT * FROM sessions WHERE token_hash = ?', sha(token));
     if (known) return view(known);
-    if (inbound < cfg.price) throw new UserError(503, 'Payments from outside wallets are not available right now. The demo wallet still works.');
+    if (!direct && inbound < cfg.price) throw new UserError(503, 'Payments from outside wallets are not available right now. The demo wallet still works.');
     const id = randomBytes(12).toString('hex');
     run("INSERT INTO sessions (id, token_hash, status, created_at, last_action, test, own) VALUES (?, ?, 'active', ?, ?, ?, 1)", id, sha(token), now(), now(), test ? 1 : 0);
     return view(byId(id));

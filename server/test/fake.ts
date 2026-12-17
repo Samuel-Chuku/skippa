@@ -31,6 +31,7 @@ export function fakeFiber() {
     },
     async closeChannel(id) { f.closed.push(id); Object.assign(channels.get(id)!, { state: 'Closed', closeTx: '0xclose' + id }); },
     async publicInbound() { return f.inbound; },
+    async outsideChannels() { return 0; },
     async newInvoice(amount, description) { return f.makeInvoice(amount, description); },
     async parseInvoice(text) {
       const i = invoices.get(text);

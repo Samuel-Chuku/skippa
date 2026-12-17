@@ -16,3 +16,30 @@ api-skippa.hirving.dev {
 
 	reverse_proxy 172.18.0.1:8787
 }
+
+# Wallets that run inside a browser reach the game node here. The API limits the connections and passes them on;
+# the node itself has no public port.
+node-skippa.hirving.dev {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	@wallet {
+		path /
+		header Upgrade websocket
+	}
+	handle @wallet {
+		rewrite * /node
+		reverse_proxy 172.18.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}

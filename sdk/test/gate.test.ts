@@ -100,3 +100,25 @@ test('a lost level start is sent again, so later levels can still be skipped', a
   assert.equal(await gate.level(2), 'paid');
   assert.deepEqual(starts, [1, 2]);
 });
+
+test('a dead network never holds the player: the ad plays at the limit, and nothing is sent afterwards', async () => {
+  let sends = 0, answer = () => {};
+  const { gate, seen } = setup({ timeoutMs: 30,
+    requestInvoice: (l) => new Promise((r) => { answer = () => r({ status: 'open', invoice: 'i' + l, amount: 5 }); }),
+    wallet: { startLevel: async () => {}, pay: async () => { sends++; return { status: 'pending' }; } } });
+  gate.start(1);
+  assert.equal(await gate.level(1), 'ad');
+  assert.deepEqual(seen.ads, ['slow']);
+  answer(); await new Promise((r) => setTimeout(r, 20));
+  assert.equal(sends, 0);
+});
+
+test('a payment that lands after the limit still counts towards the cap', async () => {
+  let land = (_: PayResult) => {};
+  const { gate, seen, paid } = setup({ timeoutMs: 30, wallet: { startLevel: async () => {}, pay: () => new Promise((r) => { land = r; }) } });
+  gate.start(1);
+  assert.equal(await gate.level(1), 'ad');
+  land(paid(1)); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(gate.spent, 5);
+  assert.deepEqual(seen.ads, ['slow']);
+});

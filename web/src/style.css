@@ -110,3 +110,7 @@ body[data-tour] .panel { order: -1; }
 .overlay { overflow-y: auto; justify-content: safe center; }
 .qr { width: min(13rem, 48%); flex: none; shape-rendering: crispEdges; }
 .overlay textarea { width: 90%; font: .75rem ui-monospace, monospace; }
+
+.panel textarea { width: 100%; font: .8125rem ui-monospace, monospace; background: var(--bg); color: var(--ink); border: 2px solid var(--line); padding: .5rem; }
+.panel summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.panel .qr { width: 100%; max-width: 13rem; justify-self: center; }

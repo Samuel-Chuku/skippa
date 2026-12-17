@@ -54,7 +54,7 @@ export const api = {
   // Add ?test to the address to keep a session out of the public counter.
   openSession: () => call<Session>('POST', '/session', { test: new URLSearchParams(location.search).has('test') }),
   dashboard: (session?: string) => call<Dashboard>('GET', '/dashboard' + (session ? `?session=${session}` : '')),
-  openOwn: () => call<Session>('POST', '/session', { own: true, test: new URLSearchParams(location.search).has('test') }),
+  openOwn: (direct: boolean) => call<Session>('POST', '/session', { own: true, direct, test: new URLSearchParams(location.search).has('test') }),
   check: (level: number) => call<{ status: 'open' } | Extract<PayResult, { status: 'paid' }>>('POST', '/check', { level }),
   startLevel: (level: number) => call('POST', '/level', { level }),
   invoice: (level: number) => call<{ status: 'paid' } | { status: 'open'; invoice: string; amount: number }>('POST', '/invoice', { level }),

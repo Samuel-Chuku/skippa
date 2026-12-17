@@ -2,7 +2,10 @@ import './style.css';
 import { createLevelGate, type LevelGate, type PayResult } from 'skippa-sdk';
 import { api, ApiError, EXPLORER, token, type Session, type Stats } from './api.ts';
 import { createGame } from './game.ts';
+import { closeMyWallet, openMyWallet, type MyWallet } from './mywallet.ts';
 import { qr } from './qr.ts';
+import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
+import { canRun, hasWallet } from './wallet.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const overlay = $('overlay'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally');
@@ -11,10 +14,13 @@ const tourBox = document.getElementById('tour');
 const inTour = tourBox !== null;
 const AD_SECONDS = inTour ? 5 : 30;
 
+const BROWSER = 'skippa.browser-session'; // which session the browser wallet pays for
+
 let session: Session | null = null;
 let quote: Stats['quote'] = null;
 let ownWallet = false; // can the public Fiber network reach our game node right now?
 let gate: LevelGate | null = null;
+let my: MyWallet | null = null; // the wallet running inside this browser, if the player made one
 let level = 1;
 let freeAds = 0;       // ads seen while playing without a demo wallet
 let busy = '';         // which button is working
@@ -24,22 +30,14 @@ let pilot = false;     // "Play for me", tour only
 let walletGone = () => {}; // settles an open choice when the wallet closes
 
 // ---------- small helpers ----------
-type Child = Node | string | null | false;
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Child[]) {
-  const n = Object.assign(document.createElement(tag), props);
-  n.append(...kids.filter((k): k is Node | string => !!k));
-  return n;
-}
-const button = (text: string, kind: string, onclick: () => void, disabled = false) =>
-  el('button', { type: 'button', className: `nes-btn ${disabled ? 'is-disabled' : kind}`, onclick, disabled }, text);
-const ckb = (n: number) => `${(n / 1e8).toFixed(2)} CKB`;
 const cents = (n: number) => (quote ? `${((n / 1e8) * quote.usdPerCkb * 100).toFixed(1)}¢` : null);
 const money = (n: number) => cents(n) ?? ckb(n);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const active = () => session?.status === 'active';
 const own = () => active() && session!.own === true;
-const canPay = () => active() && !session!.own && session!.balance! >= session!.price;
+const pasted = () => own() && !my; // pays each invoice by hand from a wallet elsewhere
+const balance = () => (my ? my.channel.spendable : session!.balance!);
+const canPay = () => active() && !pasted() && balance() >= session!.price;
 const say = (text: string) => { notice.textContent = text; notice.hidden = !text; };
 
 // ---------- drawing the page around the game ----------
@@ -55,13 +53,14 @@ function render() {
     cell('Ads seen', ads ? String(ads) : 'None yet'),
     ...(s?.channels || s?.own ? [
       spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
-      s.own ? cell('Paying from', 'Your wallet') : s.status === 'active' ? cell('Balance', money(s.balance!), quote && ckb(s.balance!)) : cell('Balance', 'Returned'),
+      pasted() || (s.own && !active()) ? cell('Paying from', 'Your wallet') : s.status === 'active' ? cell('Balance', money(balance()), quote && ckb(balance())) : cell('Balance', 'Returned'),
     ] : []),
   );
-  autoRow.hidden = !active() || own();
+  autoRow.hidden = !active() || pasted();
 
   const list: HTMLElement[] = [];
   if (!s || s.status === 'closed') list.push(button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', () => void getWallet(), !!busy));
+  if ((!s || s.status === 'closed') && canRun()) list.push(button(busy === 'mine' ? 'Opening your wallet' : hasWallet() ? 'Open my browser wallet' : 'Make my own wallet here', '', () => void getMine(), !!busy));
   if ((!s || s.status === 'closed') && ownWallet) list.push(button('Use my own Fiber wallet', '', () => void getWallet(true), !!busy));
   if (own()) list.push(button('Finish', '', stop, !!busy));
   else if (active()) {
@@ -74,7 +73,6 @@ function render() {
   refreshAd();
 }
 
-const keep = (kids: Child[]) => kids.filter((k): k is Node | string => !!k);
 function show(title: string, ...kids: Child[]) {
   overlay.replaceChildren(el('h2', { id: 'overlay-title' }, title), ...keep(kids));
   overlay.hidden = false;
@@ -86,11 +84,12 @@ async function sync() { session = await api.session(); render(); return session;
 
 function makeGate() {
   gate = createLevelGate({
-    wallet: { startLevel: api.startLevel, pay: own() ? payFromOwnWallet : api.pay },
+    wallet: { startLevel: api.startLevel, pay: my ? payFromBrowser : own() ? payFromOwnWallet : api.pay },
     requestInvoice: api.invoice,
     pricePerLevel: session!.price,
-    sessionCap: own() ? Number.MAX_SAFE_INTEGER : session!.cap, // with their own wallet, the player approves each payment
+    sessionCap: my ? session!.spent! + my.channel.spendable : own() ? Number.MAX_SAFE_INTEGER : session!.cap, // paying by hand, the player approves each one
     alreadySpent: session!.spent,
+    ...(pasted() ? { timeoutMs: Infinity } : {}), // a person is opening their wallet; the invoice screen has its own ad button
     showAd: async (n, reason) => {
       if (reason !== 'chosen') await sync().catch(() => {});
       if (reason === 'low_balance') proof({ dry: true });
@@ -107,10 +106,8 @@ async function payFromOwnWallet(n: number, invoice: string): Promise<PayResult> 
   let ad = false, pickAd = () => {};
   const adPicked = new Promise<null>((r) => { pickAd = () => { ad = true; r(null); }; });
   walletGone = pickAd;
-  const copy = button('Copy invoice', 'is-primary', async () => {
-    try { await navigator.clipboard.writeText(invoice); copy.textContent = 'Copied'; } catch { field.hidden = false; field.select(); }
-  });
   const field = el('textarea', { readOnly: true, value: invoice, hidden: true, rows: 3, ariaLabel: 'Invoice' });
+  const copy = copyButton('Copy invoice', 'is-primary', () => invoice, () => { field.hidden = false; field.select(); });
   show(`Level ${n} cleared`, el('p', {}, `Pay ${ckb(session!.price)} from your Fiber testnet wallet`), qr(invoice), copy, field,
     button(`Watch ad (${AD_SECONDS} s)`, '', () => pickAd()),
     el('p', { className: 'fine', role: 'status' }, 'Waiting for your payment. Your wallet adds a small network fee.'));
@@ -123,12 +120,32 @@ async function payFromOwnWallet(n: number, invoice: string): Promise<PayResult> 
   return { status: 'ad', reason: ad ? 'chosen' : 'slow' }; // the server still records a payment that lands late
 }
 
+/** The wallet in this browser pays the game directly. */
+async function payFromBrowser(n: number, invoice: string, wanted: () => boolean): Promise<PayResult> {
+  let hash: string | null;
+  try { hash = await my!.wallet.pay(invoice, session!.price, wanted); } catch { return { status: 'ad', reason: 'payment_failed' }; }
+  finally { my!.channel = (await my!.wallet.channel().catch(() => null)) ?? my!.channel; }
+  if (!hash) return { status: 'ad', reason: 'slow' };
+  // Fiber only reports success when the game's node has taken the money, so the player gets the skip now.
+  // Our server writes its own receipt from the game's node, even if this message to it is lost.
+  await Promise.race([api.check(n).catch(() => null), sleep(1500)]);
+  return { status: 'paid', receipt: { payment_hash: hash, session: session!.id, level: n, amount: session!.price } };
+}
+
+async function getMine() {
+  busy = 'mine'; say(''); render();
+  my ??= await openMyWallet(panel);
+  busy = '';
+  if (my) await getWallet(true); else render();
+  if (my && !active()) { await my.wallet.stop(); my = null; render(); }
+}
+
 async function getWallet(mine = false) {
-  busy = 'wallet'; panel.hidden = true; say(''); render();
+  busy = 'wallet'; if (!my) panel.hidden = true; say(''); render();
   if (session?.status === 'closed') { token.clear(); session = null; gate = null; }
   if (!token.get()) token.create();
   for (let tries = 0; ; tries++) {
-    try { session = await (mine ? api.openOwn() : api.openSession()); break; } catch (e) {
+    try { session = await (mine ? api.openOwn(!!my) : api.openSession()); break; } catch (e) {
       if (e instanceof ApiError && (mine || e.code === 429)) { say(e.message); break; }
       if (tries === 2) { say('We could not reach the payment server. Keep playing with ads, or try again.'); break; }
       await sleep(1000);
@@ -152,7 +169,8 @@ async function waitInLine() {
 
 function ready() {
   if (!active()) { render(); return; }
-  if (own()) say(`At each level you'll get an invoice for ${ckb(session!.price)}. Pay it from any Fiber testnet wallet that can reach the public network, or watch the ad.`);
+  if (my) { localStorage.setItem(BROWSER, session!.id); say(`Your wallet is ready with ${ckb(balance())} to spend. Skipping an ad costs ${ckb(session!.price)}.`); }
+  else if (own()) say(`At each level you'll get an invoice for ${ckb(session!.price)}. Pay it from any Fiber testnet wallet that can reach the public network, or watch the ad.`);
   else say(`Your demo wallet is ready with ${ckb(session!.balance!)} of test coins. Skipping an ad costs ${ckb(session!.price)}${quote ? `, about ${cents(session!.price)} at today's CKB price` : ''}.`);
   makeGate();
   render();
@@ -201,7 +219,7 @@ function topUpNaira() {
 
 // ---------- the gate at the end of each level ----------
 function choose(n: number): Promise<'skip' | 'ad'> {
-  if (own()) return Promise.resolve('skip'); // the invoice screen has its own ad button
+  if (pasted()) return Promise.resolve('skip'); // the invoice screen has its own ad button
   if (auto.checked && canPay()) { show(`Level ${n} cleared`, el('p', {}, 'Skipping the ad')); return Promise.resolve('skip'); }
   // The balance can't cover a skip: the ad comes back by itself, with nothing to press.
   if (!canPay()) return Promise.resolve('skip');
@@ -231,6 +249,7 @@ async function playAd(reason: string) {
       ? [el('p', {}, 'Topped up. You can skip again from the next level.')]
       : session!.toppedUp
         ? [el('p', { className: 'fine' }, 'This demo wallet is used up. Press Stop to get the change back.')]
+        : my ? [el('p', { className: 'fine' }, 'Your channel is used up. Press Finish to get your deposit back.')]
         : inTour ? [] : topUpButtons(true)));
   };
   show('Ad break',
@@ -253,7 +272,7 @@ async function cleared(n: number) {
       const ms = performance.now() - chosenAt;
       proof({ payMs: Math.round(ms) });
       await sync().catch(() => {});
-      show('Ad skipped', el('p', {}, own() ? `${ckb(session!.price)} received from your wallet` : `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`));
+      show('Ad skipped', el('p', {}, pasted() ? `${ckb(session!.price)} received from your wallet` : `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`));
       await sleep(700);
     }
   } else {
@@ -292,11 +311,17 @@ async function overcharge() {
 }
 
 async function stop() {
-  const mine = own();
+  const mine = own(), browser = my;
+  if (browser) {
+    browser.channel = (await browser.wallet.channel().catch(() => null)) ?? browser.channel;
+    if (!(await closeMyWallet(panel, browser))) return;
+    localStorage.removeItem(BROWSER);
+  }
   busy = 'stop'; render();
   try { session = await api.close(); say(''); } catch { say('Stop did not go through. Please try again.'); }
   busy = ''; render();
   if (!active()) walletGone();
+  if (browser) { if (!active()) my = null; render(); return; }
   if (mine) { if (!active()) say('Finished. Every payment you made is final, and there was nothing of yours for us to hold.'); return; }
   if (session?.status === 'closing' || session?.status === 'closed') void watchClose();
 }
@@ -395,7 +420,16 @@ async function boot() {
   if (token.get()) {
     try {
       await sync();
-      if (active()) { level = Math.max(1, session!.level ?? 1); ready(); begin(level); return; }
+      if (active()) {
+        level = Math.max(1, session!.level ?? 1);
+        if (localStorage.getItem(BROWSER) === session!.id) {
+          begin(level); busy = 'mine'; render();
+          my = await openMyWallet(panel); busy = '';
+          if (!my) { render(); return; }
+          ready(); return;
+        }
+        ready(); begin(level); return;
+      }
       if (session!.status === 'waiting') { void waitInLine(); begin(1); return; }
       if (session!.status === 'closing') { void watchClose(session!.closingAt ?? undefined); begin(1); return; }
       token.clear(); session = null;

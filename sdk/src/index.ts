@@ -14,7 +14,8 @@ export { toShannons, type Price };
 export interface Wallet {
   /** Tells the wallet that the player really started this level. */
   startLevel(level: number): Promise<unknown>;
-  pay(level: number, invoice: string): Promise<PayResult>;
+  /** Do not send once `wanted()` is false: the player is already watching the ad. */
+  pay(level: number, invoice: string, wanted: () => boolean): Promise<PayResult>;
 }
 
 export interface GateOptions {
@@ -29,6 +30,8 @@ export interface GateOptions {
   usdPerCkb?: number;
   /** Already spent in this session, when resuming. */
   alreadySpent?: number;
+  /** The longest a player waits for a payment before the ad plays. 12 seconds unless set. */
+  timeoutMs?: number;
   /** The free fallback. Always available. */
   showAd(level: number, reason: string): Promise<void>;
   /** Asks the player. Leave out to skip whenever possible. */
@@ -63,7 +66,7 @@ export function createLevelGate(o: GateOptions) {
     started.set(level, { invoice, at: now() });
   }
 
-  async function tryPay(level: number): Promise<string | null> {
+  async function tryPay(level: number, wanted: () => boolean): Promise<string | null> {
     const s = started.get(level)!;
     if (spent + price > cap) return 'over_budget';
     let invoice;
@@ -76,17 +79,25 @@ export function createLevelGate(o: GateOptions) {
     }
     if (invoice.status === 'paid') return null;
     if (invoice.amount > price) return 'wrong_price';
-    let r: PayResult;
+    const { invoice: text } = invoice;
     // Asking again with the same invoice is safe: the same invoice can only be paid once.
-    try { r = await o.wallet.pay(level, invoice.invoice); } catch { r = await o.wallet.pay(level, invoice.invoice); }
-    if (r.status === 'pending') r = await o.wallet.pay(level, invoice.invoice);
+    const pay = async () => (wanted() ? o.wallet.pay(level, text, wanted) : { status: 'pending' } as const);
+    let r: PayResult = await pay().catch(pay);
+    if (r.status === 'pending') r = await pay();
     if (r.status === 'paid') { spent += r.receipt.amount; return null; }
     return r.status === 'pending' ? 'slow' : r.reason;
   }
 
   async function run(level: number): Promise<'paid' | 'ad'> {
     if ((await o.choose?.(level)) === 'ad') { await o.showAd(level, 'chosen'); return 'ad'; }
-    const problem = await tryPay(level).catch(() => 'unreachable');
+    const limit = o.timeoutMs ?? 12_000;
+    let wanted = true, timer: ReturnType<typeof setTimeout> | undefined;
+    // A payment already on its way may still land after the limit. It is counted then, and never sent again.
+    const attempt = tryPay(level, () => wanted).catch(() => 'unreachable');
+    const tooSlow = new Promise<string>((r) => { if (Number.isFinite(limit)) timer = setTimeout(r, limit, 'slow'); });
+    const problem = await Promise.race([attempt, tooSlow]);
+    wanted = false;
+    clearTimeout(timer);
     if (problem === null) return 'paid';
     await o.showAd(level, problem);
     return 'ad';
