@@ -24,6 +24,8 @@ export interface Fiber {
   invoicePaid(paymentHash: string): Promise<boolean>;
   pay(invoice: string, amount: number, outpoint: string): Promise<void>;
   paymentState(paymentHash: string): Promise<PaymentState | null>;
+  /** The secret our payer node learned when the payment completed. Its SHA-256 is the payment hash. */
+  paymentSecret(paymentHash: string): Promise<string | null>;
   committed(tx: string): Promise<boolean>;
   funds(): Promise<{ game: number; payer: number }>;
 }
@@ -129,6 +131,10 @@ export async function connectFiber(o: { gameRpc: string; payerRpc: string; gameP
         if (e instanceof RpcError && /not found/i.test(e.message)) return null;
         throw e;
       }
+    },
+    async paymentSecret(paymentHash) {
+      const r = await rpc(o.payerRpc, 'get_payment', [{ payment_hash: paymentHash }]);
+      return r.status === 'Success' ? r.payment_preimage ?? null : null;
     },
     async committed(tx) {
       return (await rpc(o.ckbRpc, 'get_transaction', [tx]))?.tx_status?.status === 'committed';

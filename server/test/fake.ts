@@ -49,6 +49,7 @@ export function fakeFiber() {
       if (f.payMode === 'timeout-but-paid') throw new Error('timed out');
     },
     async paymentState(hash) { return payments.get(hash) ?? null; },
+    async paymentSecret(hash) { return payments.get(hash) === 'Success' ? '0x' + 'ab'.repeat(32) : null; },
     async committed() { return f.landed; },
     async funds() { return { game: 0, payer: 0 }; },
   };

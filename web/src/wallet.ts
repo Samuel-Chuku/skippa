@@ -89,15 +89,15 @@ export async function startWallet() {
         await connect();
         await fiber.openChannel({ pubkey: GAME_PUBKEY, funding_amount: hex(Math.min(LARGEST, balance - CHANGE)), public: false });
       },
-      /** Resolves to the payment hash once the game has been paid, or null if it was not. */
-      async pay(invoice: string, price: number, wanted: () => boolean): Promise<string | null> {
+      /** Resolves once the game has been paid, or to null if it was not. The secret proves the payment. */
+      async pay(invoice: string, price: number, wanted: () => boolean): Promise<{ hash: string; secret: string | null } | null> {
         const asked = (await fiber.parseInvoice({ invoice })).invoice;
         if (num(asked.amount ?? '0x0') !== price) throw new WalletError('The game asked for a different price.');
         // Asking again with the same invoice can never pay it twice.
         const { payment_hash } = await settled(() => fiber.sendPayment({ invoice, max_fee_amount: '0x0' }), 6000, wanted);
         for (const until = Date.now() + 10_000; Date.now() < until;) {
-          const { status }: { status: string } = await fiber.getPayment({ payment_hash });
-          if (status === 'Success') return payment_hash;
+          const { status, payment_preimage }: { status: string; payment_preimage?: string } = await fiber.getPayment({ payment_hash });
+          if (status === 'Success') return { hash: payment_hash, secret: payment_preimage ?? null };
           if (status === 'Failed') return null;
           await sleep(100);
         }

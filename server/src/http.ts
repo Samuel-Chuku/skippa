@@ -60,6 +60,7 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
         case 'GET /stats': return reply(200, { ...engine.stats(), quote: o.quote?.() ?? null });
         case 'GET /session': return reply(200, engine.read(token()));
         case 'GET /receipts': return reply(200, { receipts: engine.receipts(asText(url.searchParams.get('session'), 'session', /^[0-9a-f]{24}$/)) });
+        case 'GET /proof': return reply(200, await engine.proof(asText(url.searchParams.get('hash'), 'hash', /^0x[0-9a-f]{64}$/)));
         case 'GET /dashboard': {
           const id = url.searchParams.get('session');
           return reply(200, { ...engine.dashboard(id === null ? null : asText(id, 'session', /^[0-9a-f]{24}$/)), quote: o.quote?.() ?? null });

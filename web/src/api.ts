@@ -12,6 +12,10 @@ export type Session = {
 };
 export type Stats = { levelsSkipped: number; paidToDevelopers: number; freeWallets: number; ownWallet: boolean; quote: { usdPerCkb: number; at: number } | null };
 export type Dashboard = { levels: { level: number; paid: number; ads: number; earned: number }[]; paid: number; ads: number; earned: number; quote: Stats['quote'] };
+export type Proof = {
+  paymentHash: string; session: string; level: number; amount: number; paidAt: number;
+  received: boolean; secret: string | null; payer: 'demo' | 'own'; openTx: string | null; closeTx: string | null;
+};
 export type Overcharge = {
   attempts: { level: number; amount: number; paymentHash: string; result: PayResult }[];
   balanceBefore: number | null; balanceAfter: number | null;
@@ -54,6 +58,7 @@ export const api = {
   // Add ?test to the address to keep a session out of the public counter.
   openSession: () => call<Session>('POST', '/session', { test: new URLSearchParams(location.search).has('test') }),
   dashboard: (session?: string) => call<Dashboard>('GET', '/dashboard' + (session ? `?session=${session}` : '')),
+  proof: (hash: string) => call<Proof>('GET', `/proof?hash=${hash}`),
   openOwn: (direct: boolean) => call<Session>('POST', '/session', { own: true, direct, test: new URLSearchParams(location.search).has('test') }),
   check: (level: number) => call<{ status: 'open' } | Extract<PayResult, { status: 'paid' }>>('POST', '/check', { level }),
   startLevel: (level: number) => call('POST', '/level', { level }),

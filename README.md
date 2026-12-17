@@ -10,6 +10,10 @@ Try it: https://skippa.hirving.dev/try
 
 It runs on CKB testnet with test coins. Nothing costs you money.
 
+**In someone else's game too.** [cube composer](https://skippa.hirving.dev/games/cube-composer/) is an open-source puzzle game by [David Peter](https://github.com/sharkdp/cube-composer), used under its MIT licence. Adding Skippa took five lines in one file, [shown here](https://skippa.hirving.dev/sdk/#example).
+
+**Every skip has a proof.** Press **See proof** after a skip. The page asks the game's node again, then checks the payment's secret in your own browser.
+
 **Prefer to hold your own keys?** On [the play page](https://skippa.hirving.dev/play):
 - **Connect wallet** asks your JoyID wallet to approve one payment of 205 test CKB. That funds a real Fiber node running inside your browser, which then pays the game directly, with no popup for each skip. Press Finish and what you didn't spend goes back to your JoyID wallet, minus small network fees.
 - No JoyID? Choose **Send coins by hand instead** and fund it from any CKB wallet or the faucet.
@@ -34,6 +38,8 @@ It runs on CKB testnet with test coins. Nothing costs you money.
 Ads interrupt free games, and few players ever pay to remove them. By an industry rule of thumb, only 2 to 5% make an in-app purchase [1]. One game developer lists "annoying" among the things players read into a "contains ads" tag, and says that is an assumption, not a study [2].
 
 In Indonesia, Brazil, India and Nigeria, a thousand full-screen ads pay an estimated $1 to $6. In the US it is $12 to $25 [3]. A thousand skips at half a cent pay $5. So the price fits the first group, and US players would need a higher one.
+
+In a 2025 survey of 7,000 gamers, half ranked skip features among the top things that make a longer ad acceptable [4].
 
 Whether players will pay at scale is not proven. The player chooses at every level and the ad is always free, so nobody is blocked.
 
@@ -89,6 +95,12 @@ browser wallet (fiber-js) ──secure WebSocket──> Skippa API (limits only)
 - The wallet refuses a level that never started, a price other than the agreed one, another session's invoice, and anything past the session cap.
 - If the balance is short or the network fails, the ad plays. A payment gets 12 seconds at most, so the game never stops.
 
+**Proof of a payment**
+- Off-chain payments have no block explorer page, so `/receipt` shows what can be checked instead.
+- When a payment completes, Fiber gives the payer a secret whose SHA-256 is the payment hash. The page shows both, and your browser does the hashing.
+- It also links the channel's opening transaction, and the closing one once it exists.
+- For the demo wallets we run both nodes, so this proves the payment completed, not that two separate companies took part.
+
 **What protects the developer**
 - Receipts are unique by payment hash and by session and level, so one payment can't unlock two levels.
 - If a payment's outcome is unknown, the server asks the node what happened. It never pays again blindly.
@@ -116,7 +128,8 @@ Also on the roadmap: top-ups from Lightning.
 - The browser wallet needs at least 205 test CKB: a 100 CKB deposit that Fiber locks until the channel closes, at least 41 to spend, and change. Opening takes about two minutes.
 - JoyID is the only wallet the Connect button supports so far.
 - The browser wallet lives in one browser. Clearing the browser's data loses it, and an open channel can't be recovered from the key backup. It needs a desktop or recent mobile browser.
-- The only game so far is ours. The SDK is how others would join.
+- Skippa runs in our own game and one open-source game that we added it to ourselves. No outside studio uses it yet.
+- In cube composer, only the "Next level" button is held back. The game's level menu and its keyboard shortcut still move on without an ad. The game itself is made for wider screens than a phone.
 - The SDK is not on npm yet, and you have to run your own Skippa server.
 
 ## Run it
@@ -144,6 +157,7 @@ Both nodes then need testnet CKB from https://faucet.nervos.org. Each pool chann
 | `web` | The game, tour, dashboard and SDK docs |
 | `sdk` | `skippa-sdk`: the level gate and the server-side payment check |
 | `server` | Sessions, channel pool, payments and receipts |
+| `web/public/games` | cube composer by David Peter, with its licence and our five lines |
 | `infra` | Docker setup for the two Fiber nodes and the API |
 
 ## Sources
@@ -151,3 +165,4 @@ Both nodes then need testnet CKB from https://faucet.nervos.org. Each pool chann
 1. Unity, [Game monetization guide](https://unity.com/resources/mobile-game-monetization-guide). It calls 2 to 5% "an industry rule of thumb".
 2. Vesko Tenekedzhiev on Game Developer, [Why I removed in-app purchases and ads](https://gamedeveloper.com/business/why-i-removed-in-app-purchases-and-ads), 2021.
 3. RevenueFlex, [App monetization in emerging markets](https://revenueflex.com/blog/app-monetization-emerging-markets-strategy/), May 2026. An industry estimate from an ad company. It gives one range for the four countries together and no method.
+4. Deloitte, [Improve mobile game advertising](https://www.deloitte.com/us/en/Industries/tmt/articles/improve-mobile-game-advertising.html), 2025.

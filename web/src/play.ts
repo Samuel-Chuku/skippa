@@ -9,7 +9,7 @@ import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const overlay = $('overlay'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally');
+const overlay = $('overlay'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally'), lastSkip = $('last-skip');
 const auto = $<HTMLInputElement>('auto'), autoRow = $('auto-row');
 const tourBox = document.getElementById('tour');
 const inTour = tourBox !== null;
@@ -41,6 +41,10 @@ const balance = () => (my ? my.channel.spendable : session!.balance!);
 const canPay = () => active() && !pasted() && balance() >= session!.price;
 const say = (text: string) => { notice.textContent = text; notice.hidden = !text; };
 
+const secrets = new Map<string, string>(); // from the browser wallet: only the payer learns a payment's secret
+/** A page that proves one payment. It opens in a new tab, so the game stays where it is. */
+const proofLink = (hash: string, text: string) => el('a', { href: `/receipt/?h=${hash}${secrets.has(hash) ? `#${secrets.get(hash)}` : ''}`, target: '_blank', rel: 'noopener' }, text);
+
 // ---------- drawing the page around the game ----------
 function render() {
   const s = session;
@@ -57,6 +61,10 @@ function render() {
       pasted() || (s.own && !active()) ? cell('Paying from', 'Your wallet') : s.status === 'active' ? cell('Balance', money(balance()), quote && ckb(balance())) : cell('Balance', 'Returned'),
     ] : []),
   );
+  const last = s?.lastPayment;
+  lastSkip.replaceChildren(...(last ? [`Level ${last.level} skipped, ${ckb(last.amount)} paid. `, proofLink(last.payment_hash, 'See proof')] : []));
+  lastSkip.hidden = !last;
+
   autoRow.hidden = !active() || pasted();
 
   const list: HTMLElement[] = [];
@@ -126,10 +134,12 @@ async function payFromOwnWallet(n: number, invoice: string): Promise<PayResult> 
 
 /** The wallet in this browser pays the game directly. */
 async function payFromBrowser(n: number, invoice: string, wanted: () => boolean): Promise<PayResult> {
-  let hash: string | null;
-  try { hash = await my!.wallet.pay(invoice, session!.price, wanted); } catch { return { status: 'ad', reason: 'payment_failed' }; }
+  let sent: { hash: string; secret: string | null } | null;
+  try { sent = await my!.wallet.pay(invoice, session!.price, wanted); } catch { return { status: 'ad', reason: 'payment_failed' }; }
   finally { my!.channel = (await my!.wallet.channel().catch(() => null)) ?? my!.channel; }
-  if (!hash) return { status: 'ad', reason: 'slow' };
+  if (!sent) return { status: 'ad', reason: 'slow' };
+  const { hash } = sent;
+  if (sent.secret) secrets.set(hash, sent.secret);
   // Fiber only reports success when the game's node has taken the money, so the player gets the skip now.
   // Our server writes its own receipt from the game's node, even if this message to it is lost.
   await Promise.race([api.check(n).catch(() => null), sleep(1500)]);
@@ -380,7 +390,7 @@ function drawTour() {
       buttons: () => [button(busy === 'wallet' ? 'Getting your wallet' : 'Play without ads, no wallet', 'is-primary', () => void getWallet(), !!busy || s?.status === 'waiting')],
       proof: () => ['A wallet with a funded Fiber channel. ', tx(s!.channels![0].openTx, 'Opening transaction')] },
     { title: 'Skip one ad', todo: 'Clear the level, then press "Skip for ½¢".', done: paid >= 1,
-      proof: () => [`${ckb(s!.price)} reached the game${p.payMs ? `, last one in ${(p.payMs / 1000).toFixed(2)} s` : ''}. `, hash ? el('span', { className: 'fine' }, `Payment ${hash.slice(0, 10)}… is off-chain, so it has no explorer page.`) : null] },
+      proof: () => [`${ckb(s!.price)} reached the game${p.payMs ? `, last one in ${(p.payMs / 1000).toFixed(2)} s` : ''}. `, hash ? proofLink(hash, 'See proof of the latest payment') : null] },
     { title: 'Let it flow', todo: auto.checked ? `No more ads. ${paid} of 6 levels paid.` : 'Turn on Auto-skip and keep playing.', done: paid >= 6 || !!p.dry || !!s?.toppedUp,
       buttons: () => (auto.checked ? [] : [button('Turn on Auto-skip', 'is-primary', () => { auto.checked = true; render(); })]),
       proof: () => [`${plural(paid, 'level')} · ${money(s!.spent ?? 0)} · ${plural(s!.adsSeen ?? 0, 'ad')}`] },

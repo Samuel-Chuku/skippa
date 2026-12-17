@@ -264,6 +264,20 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
     return { valid: ok !== undefined };
   }
 
+  /** Public proof of one payment. Asks both nodes again, so it never just repeats our own database. */
+  async function proof(hash: string) {
+    const r = get<Receipt>('SELECT * FROM receipts WHERE payment_hash = ?', hash);
+    if (!r) throw new UserError(404, 'We have no paid skip with that payment hash.');
+    const p = get<Payment>('SELECT * FROM payments WHERE payment_hash = ?', hash);
+    const [received, secret] = await Promise.all([fiber.invoicePaid(hash), p ? fiber.paymentSecret(hash) : null]);
+    const c = p && channel(p.channel);
+    return {
+      paymentHash: hash, session: r.session, level: r.level, amount: r.amount, paidAt: r.paid_at,
+      received, secret, payer: p ? 'demo' : 'own',
+      openTx: c ? c.outpoint.slice(0, 66) : null, closeTx: c && c.state === 'closed' ? c.close_tx : null,
+    };
+  }
+
   // The game shows an ad for a level. Levels already paid are never counted.
   function adShown(token: string, level: number) {
     const s = active(token);
@@ -444,6 +458,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   /** False when the nodes have not answered for a minute. */
   const healthy = () => now() - lastGoodPass < 60_000;
 
-  return { healthy, dashboard, start, startOwn, check, read, startLevel, invoice, pay, adShown, overcharge, verify, topup, close, tick, receipts, stats };
+  return { healthy, dashboard, start, startOwn, check, read, startLevel, invoice, pay, adShown, overcharge, verify, proof, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

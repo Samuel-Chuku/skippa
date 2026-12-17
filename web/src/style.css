@@ -114,3 +114,7 @@ body[data-tour] .panel { order: -1; }
 .panel textarea { width: 100%; font: .8125rem ui-monospace, monospace; background: var(--bg); color: var(--ink); border: 2px solid var(--line); padding: .5rem; }
 .panel summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .panel .qr { width: 100%; max-width: 13rem; justify-self: center; }
+
+.checks li { padding-left: .25rem; }
+.checks p { margin-top: .125rem; }
+.doc pre + .nes-btn { margin-top: .5rem; }

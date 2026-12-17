@@ -77,3 +77,21 @@ test('http: health fails when the nodes stop answering', async () => {
     assert.equal((await fetch(s.base + '/health')).status, 503);
   } finally { s.stop(); }
 });
+
+test('proof: a paid skip can be looked up by its hash, anything else cannot', async () => {
+  const s = await serve();
+  try {
+  const t = token(77);
+  await s.post('/session', {}, t);
+  await s.post('/level', { level: 1 }, t);
+  const i: any = await (await s.post('/invoice', { level: 1 }, t)).json();
+  assert.equal((await fetch(`${s.base}/proof?hash=${i.paymentHash}`)).status, 404); // billed is not paid
+  await s.post('/pay', { level: 1, invoice: i.invoice }, t);
+  const p: any = await (await fetch(`${s.base}/proof?hash=${i.paymentHash}`)).json();
+  assert.equal(p.received, true);
+  assert.equal(p.level, 1);
+  assert.match(p.secret, /^0x[0-9a-f]{64}$/);
+  assert.equal(JSON.stringify(p).includes(t), false);
+  assert.equal((await fetch(`${s.base}/proof?hash=nope`)).status, 400);
+  } finally { s.stop(); }
+});
