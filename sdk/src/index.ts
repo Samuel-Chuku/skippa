@@ -46,7 +46,8 @@ export function createLevelGate(o: GateOptions) {
   const started = new Map<number, { invoice: ReturnType<GateOptions['requestInvoice']>; at: number }>();
   const confirmed = new Set<number>();
   const done = new Map<number, Promise<'paid' | 'ad'>>();
-  const price = toShannons(o.pricePerLevel, o.usdPerCkb), cap = toShannons(o.sessionCap, o.usdPerCkb);
+  const price = toShannons(o.pricePerLevel, o.usdPerCkb), gameCap = toShannons(o.sessionCap, o.usdPerCkb);
+  let cap = gameCap;
   let spent = o.alreadySpent ?? 0;
 
   // The wallet wants levels in order, so any start that got lost on the way is sent again first.
@@ -110,6 +111,11 @@ export function createLevelGate(o: GateOptions) {
     return done.get(n)!;
   }
 
-  return { start, level, get spent() { return spent; } };
+  /** The player's own limit. It can only lower what the gate will spend, never raise it past the game's cap. */
+  function setPlayerLimit(limit: Price | null) {
+    cap = limit === null ? gameCap : Math.min(gameCap, toShannons(limit, o.usdPerCkb));
+  }
+
+  return { start, level, setPlayerLimit, get spent() { return spent; } };
 }
 export type LevelGate = ReturnType<typeof createLevelGate>;

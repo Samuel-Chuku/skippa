@@ -1,6 +1,6 @@
 import './style.css';
 import { createLevelGate, type LevelGate, type PayResult } from 'skippa-sdk';
-import { api, ApiError, EXPLORER, token, type Session, type Stats } from './api.ts';
+import { api, ApiError, EXPLORER, token, type Live, type Session, type Stats } from './api.ts';
 import { createGame } from './game.ts';
 import { funding, markAble } from './keys.ts';
 import { closeMyWallet, connectButton, openMyWallet, type MyWallet } from './mywallet.ts';
@@ -9,7 +9,7 @@ import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const overlay = $('overlay'), toastBox = $('toast'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally'), lastSkip = $('last-skip');
+const overlay = $('overlay'), toastBox = $('toast'), meter = $('meter'), hud = $('hud'), actions = $('actions'), panel = $('panel'), notice = $('notice'), tally = $('tally'), lastSkip = $('last-skip');
 const auto = $<HTMLInputElement>('auto'), autoRow = $('auto-row');
 const tourBox = document.getElementById('tour');
 const inTour = tourBox !== null;
@@ -29,6 +29,8 @@ let refreshAd = () => {};
 let chosenAt = 0;      // when the player said "skip", to time the payment
 let pilot = false;     // "Play for me", tour only
 let walletGone = () => {}; // settles an open choice when the wallet closes
+let live: Live | null = null; // the channel as the Fiber node reports it
+let liveFailed = false;
 let rushLeft = 0;      // levels still to finish at once, for the tour's shortcut buttons
 let toastTimer = 0;
 
@@ -40,8 +42,79 @@ const active = () => session?.status === 'active';
 const own = () => active() && session!.own === true;
 const pasted = () => own() && !my; // pays each invoice by hand from a wallet elsewhere
 const balance = () => (my ? my.channel.spendable : session!.balance!);
-const canPay = () => active() && !pasted() && balance() >= session!.price;
+const canPay = () => active() && !pasted() && balance() >= session!.price && underLimit();
 const say = (text: string) => { notice.textContent = text; notice.hidden = !text; };
+// ---------- the player's spending limit ----------
+const LIMIT_KEY = 'skippa.limit-cents';
+const LIMITS = [2, 5, 10, 25, 50];
+let limitCents: number | null = (() => { const v = localStorage.getItem(LIMIT_KEY); return v === 'none' ? null : v ? Number(v) : 10; })();
+/** In shannons. Skips are priced at half a cent, so without today's price the limit counts skips instead. */
+const limitAmount = (): number | null => limitCents === null || !session ? null
+  : quote ? Math.floor((limitCents / 100 / quote.usdPerCkb) * 1e8) : Math.floor(limitCents / 0.5) * session.price;
+const underLimit = () => { const l = limitAmount(); return l === null || (session?.spent ?? 0) + session!.price <= l; };
+const limitText = () => (limitCents === null ? 'no limit' : `${limitCents}¢`);
+async function setLimit(cents: number | null) {
+  limitCents = cents;
+  localStorage.setItem(LIMIT_KEY, cents === null ? 'none' : String(cents));
+  await applyLimit();
+  log({ kind: 'limit', text: cents === null ? 'Spending limit removed' : `Stop paying after ${cents}¢` });
+  render();
+}
+/** The wallet side keeps the limit: the SDK in this browser, and the payment server for a demo wallet. */
+async function applyLimit() {
+  if (!active() || pasted()) return;
+  gate?.setPlayerLimit(limitAmount());
+  if (!my && !own()) { try { session = await api.limit(limitAmount()); } catch { say('The new limit did not reach the server. Please choose it again.'); } }
+}
+
+// ---------- what moved, newest first ----------
+type Ev = { at: number; kind: 'open' | 'skip' | 'ad' | 'topup' | 'overcharge' | 'limit' | 'stop'; text: string; amount?: number; hash?: string; tx?: string };
+const evKey = () => `skippa.events.${session?.id}`;
+const events = (): Ev[] => { try { return JSON.parse(sessionStorage.getItem(evKey()) ?? '[]'); } catch { return []; } };
+function log(e: Omit<Ev, 'at'>) {
+  if (!session) return;
+  const list = [{ ...e, at: Date.now() }, ...events()].slice(0, 40);
+  try { sessionStorage.setItem(evKey(), JSON.stringify(list)); } catch { /* the list is a convenience */ }
+}
+
+async function readLive() {
+  if (!active() || own() || my) return;
+  try { live = await api.live(); liveFailed = false; } catch { liveFailed = true; }
+  drawMeter();
+}
+setInterval(() => void readLive(), 4000);
+
+function drawMeter() {
+  const s = session;
+  if (!s || !(s.channels || s.own) || pasted()) { meter.hidden = true; return; }
+  let balance: number, capacity: number, source: string;
+  if (my) {
+    balance = my.channel.spendable; capacity = Math.max(balance, Number(meter.dataset.top ?? 0)); meter.dataset.top = String(capacity);
+    source = 'Read from the Fiber wallet in this browser.';
+  } else {
+    const c = live?.channels.at(-1);
+    const ago = live ? Math.max(0, Math.round((Date.now() - live.at) / 1000)) : 0;
+    balance = c?.balance ?? s.balance ?? 0; capacity = c?.capacity ?? Math.max(balance, 1);
+    source = c?.balance != null ? `Read from the Fiber node ${ago < 3 ? 'just now' : `${ago} s ago`}${liveFailed ? '. Trying again' : ''}.` : 'From our payment records. The node did not answer just now.';
+  }
+  if (!active()) { balance = 0; source = s.status === 'closed' ? 'The channel is closed.' : 'The channel is closing.'; }
+  const l = limitAmount(), spent = s.spent ?? 0;
+  const pick = el('select', { ariaLabel: 'Stop paying after', disabled: !active() || !!busy, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; void setLimit(v === 'none' ? null : Number(v)); } },
+    ...LIMITS.map((c) => el('option', { value: String(c), selected: c === limitCents }, `${c}¢`)), el('option', { value: 'none', selected: limitCents === null }, 'No limit'));
+  const feed = events().slice(0, 6).map((e) => el('li', { className: `ev ev-${e.kind}` },
+    el('span', { className: 'ev-amount' }, e.amount ? `${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}` : '·'),
+    el('span', {}, e.text, e.hash ? ' ' : '', e.hash ? proofLink(e.hash, 'Proof') : null, e.tx ? ' ' : '', e.tx ? el('a', { className: 'tx', href: EXPLORER + e.tx, target: '_blank', rel: 'noopener' }, 'Transaction') : null)));
+  meter.replaceChildren(...keep([
+    el('div', { className: 'meter-head' }, el('h2', {}, 'In your channel'), el('p', { className: 'meter-big' }, money(balance), quote ? el('small', {}, ckb(balance)) : null)),
+    el('progress', { className: 'nes-progress is-primary', max: capacity, value: balance, ariaLabel: 'Channel balance' }),
+    el('p', { className: 'fine' }, source),
+    el('label', { className: 'limit' }, el('span', {}, 'Stop paying after'), pick,
+      el('small', {}, l === null ? `${money(spent)} spent, no limit` : `${money(spent)} of ${limitText()} spent`)),
+    feed.length ? el('ol', { className: 'feed', ariaLabel: 'What moved, newest first' }, ...feed) : null,
+  ]));
+  meter.hidden = false;
+}
+
 /** A short notice over the game, so every paid skip is seen. */
 function toast(...kids: Child[]) {
   toastBox.replaceChildren(...keep(kids)); toastBox.hidden = false;
@@ -67,12 +140,12 @@ function render() {
     cell('Ads seen', ads ? String(ads) : 'None yet'),
     ...(s?.channels || s?.own ? [
       spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
-      pasted() || (s.own && !active()) ? cell('Paying from', 'Your wallet') : s.status === 'active' ? cell('Balance', money(balance()), quote && ckb(balance())) : cell('Balance', 'Returned'),
+      ...(pasted() || (s.own && !active()) ? [cell('Paying from', 'Your wallet')] : s.status === 'active' ? [] : [cell('Balance', 'Returned')]),
     ] : []),
   );
   const last = s?.lastPayment;
   lastSkip.replaceChildren(...(last ? [`Level ${last.level} skipped, ${ckb(last.amount)} paid. `, proofLink(last.payment_hash, 'See proof')] : []));
-  lastSkip.hidden = !last;
+  lastSkip.hidden = !last || !pasted(); // otherwise the list under the channel meter shows it
 
   autoRow.hidden = !active() || pasted();
 
@@ -91,6 +164,7 @@ function render() {
   }
   actions.replaceChildren(...(inTour ? [] : list));
   drawTour();
+  drawMeter();
   refreshAd();
 }
 
@@ -109,17 +183,20 @@ function makeGate() {
     requestInvoice: api.invoice,
     pricePerLevel: session!.price,
     sessionCap: my ? session!.spent! + my.channel.spendable : own() ? Number.MAX_SAFE_INTEGER : session!.cap, // paying by hand, the player approves each one
+    usdPerCkb: quote?.usdPerCkb,
     alreadySpent: session!.spent,
     ...(pasted() ? { timeoutMs: Infinity } : {}), // a person is opening their wallet; the invoice screen has its own ad button
     showAd: async (n, reason) => {
       if (reason !== 'chosen') await sync().catch(() => {});
       if (reason === 'low_balance') proof({ dry: true });
+      log({ kind: 'ad', text: `Level ${n}: ad watched${WHY_SHORT[reason] ? `, ${WHY_SHORT[reason]}` : ''}` });
       if (active()) void api.ad(n).then((s) => { if (active()) { session = s; render(); } }).catch(() => {});
       await playAd(reason);
     },
     choose,
   });
   gate.start(level);
+  if (!pasted()) gate.setPlayerLimit(limitAmount());
 }
 
 /** Shows the invoice and waits until the game's node says it was paid, or the player picks the ad. */
@@ -129,13 +206,19 @@ async function payFromOwnWallet(n: number, invoice: string): Promise<PayResult> 
   walletGone = pickAd;
   const field = el('textarea', { readOnly: true, value: invoice, hidden: true, rows: 3, ariaLabel: 'Invoice' });
   const copy = copyButton('Copy invoice', 'is-primary', () => invoice, () => { field.hidden = false; field.select(); });
-  show(`Level ${n} cleared`, el('p', {}, `Pay ${ckb(session!.price)} from your Fiber testnet wallet`), qr(invoice), copy, field,
-    button(`Watch ad (${AD_SECONDS} s)`, '', () => pickAd()),
-    el('p', { className: 'fine', role: 'status' }, 'Waiting for your payment. Your wallet adds a small network fee.'));
+  const status = el('p', { className: 'fine', role: 'status' }, 'Waiting for your payment');
   const end = Date.now() + 9 * 60_000; // the invoice lasts ten minutes
+  show(`Level ${n} cleared`,
+    el('p', {}, `To skip the ad, pay this invoice for ${ckb(session!.price)}. It is for level ${n} only and can be paid once.`),
+    el('div', { className: 'invoice' }, qr(invoice),
+      el('ol', {}, el('li', {}, 'Copy it, or scan it.'), el('li', {}, 'Pay it from your Fiber testnet node: ', el('code', {}, 'send_payment'), ' with this invoice.'), el('li', {}, 'This screen moves on by itself once it is paid.'))),
+    copy, field, button(`Watch ad (${AD_SECONDS} s)`, '', () => pickAd()), status,
+    el('p', { className: 'fine' }, 'Paying by hand at every level? Press Finish, then Connect wallet. A wallet in your browser pays each level by itself.'));
   while (!ad && Date.now() < end) {
     const r = await Promise.race([api.check(n).catch(() => null), adPicked]);
     if (r?.status === 'paid') return r;
+    const left = Math.max(0, end - Date.now());
+    status.textContent = `Waiting for your payment. Your node may add a small routing fee. Valid for ${Math.floor(left / 60_000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}.`;
     await Promise.race([sleep(700), adPicked]);
   }
   return { status: 'ad', reason: ad ? 'chosen' : 'slow' }; // the server still records a payment that lands late
@@ -196,6 +279,8 @@ function ready() {
   else if (own()) say(`At each level you'll get an invoice for ${ckb(session!.price)}. Pay it from any Fiber testnet wallet that can reach the public network, or watch the ad.`);
   else say(`Your demo wallet is ready with ${ckb(session!.balance!)} of test coins. Skipping an ad costs ${ckb(session!.price)}${quote ? `, about ${cents(session!.price)} at today's CKB price` : ''}.`);
   makeGate();
+  if (!events().length) log({ kind: 'open', text: my ? 'Your channel is open' : own() ? 'Paying from your own Fiber wallet' : 'Demo wallet ready', amount: own() && !my ? undefined : balance(), tx: session!.channels?.[0]?.openTx });
+  void applyLimit().then(() => { render(); void readLive(); });
   render();
 }
 
@@ -208,7 +293,11 @@ const topUpButtons = (lead: boolean) => [
 async function topUp(): Promise<boolean> {
   busy = 'topup'; render();
   let ok = true;
-  try { session = await api.topup(); say(`Topped up. Your balance is ${ckb(session.balance!)}.`); } catch { ok = false; say('The top-up did not go through. Please try again.'); }
+  try {
+    session = await api.topup(); say(`Topped up. Your balance is ${ckb(session.balance!)}.`);
+    log({ kind: 'topup', text: 'Topped up: switched to a second channel, already open', amount: session.balance!, tx: session.channels?.[1]?.openTx });
+    void readLive();
+  } catch { ok = false; say('The top-up did not go through. Please try again.'); }
   busy = ''; render();
   return ok;
 }
@@ -255,9 +344,11 @@ function choose(n: number): Promise<'skip' | 'ad'> {
   });
 }
 
+const WHY_SHORT: Record<string, string> = { low_balance: 'balance too low', over_budget: 'limit reached', over_limit: 'limit reached', slow: 'payment too slow', unreachable: 'server out of reach', payment_failed: 'payment failed' };
 const WHY: Record<string, string> = {
   low_balance: 'Your balance is too low to skip, so the ad is back.',
   over_budget: 'You reached the spending limit for this session, so the ad is back.',
+  over_limit: 'You reached your spending limit, so the ad is back.',
   slow: 'The payment is taking too long, so here is the ad instead.',
   unreachable: 'We could not reach the payment server, so here is the ad instead.',
   payment_failed: 'The payment did not go through, so here is the ad instead.',
@@ -267,6 +358,12 @@ async function playAd(reason: string) {
   const left = el('b', {}, String(AD_SECONDS));
   const foot = el('div', {});
   refreshAd = () => {
+    const capped = (reason === 'over_budget' || reason === 'over_limit') && active() && !underLimit();
+    if (capped) {
+      const next = LIMITS.find((c) => limitCents !== null && c > limitCents);
+      foot.replaceChildren(el('p', {}, `Your limit is ${limitText()}.`), ...keep([next ? button(`Raise it to ${next}¢`, 'is-primary', () => void setLimit(next)) : null]));
+      return;
+    }
     const offer = reason === 'low_balance' && active();
     foot.replaceChildren(...(!offer ? [] : canPay()
       ? [el('p', {}, 'Topped up. You can skip again from the next level.')]
@@ -275,8 +372,10 @@ async function playAd(reason: string) {
         : my ? [el('p', { className: 'fine' }, 'Your channel is used up. Press Finish to get your deposit back.')]
         : inTour ? [] : topUpButtons(true)));
   };
+  const mine = (reason === 'over_budget' || reason === 'over_limit') && active() && !underLimit();
+  const why = mine ? `You reached your limit of ${limitText()}, so the ad is back. Nothing more is spent.` : WHY[reason];
   show('Ad break',
-    WHY[reason] ? el('p', {}, WHY[reason]) : null,
+    why ? el('p', {}, why) : null,
     el('div', { className: 'ad' }, el('span', {}, 'Demo ad'), left, el('span', { className: 'fine' }, `Placeholder. A real game shows its own ad here.${inTour ? ' Shortened to 5 s for this tour.' : ''}`)),
     foot);
   refreshAd();
@@ -298,6 +397,8 @@ async function cleared(n: number) {
       const paidLine = pasted() ? `${ckb(session!.price)} received from your wallet` : `Paid ${ckb(session!.price)} in ${(ms / 1000).toFixed(2)} s`;
       show('Ad skipped', el('p', {}, paidLine));
       const h = session?.lastPayment?.payment_hash;
+      log({ kind: 'skip', text: `Level ${n} skipped`, amount: -session!.price, hash: h ?? undefined });
+      void readLive();
       toast(`✓ Level ${n} skipped. ${paidLine}${!pasted() && quote ? `, about ${cents(session!.price)}` : ''}. `, h ? proofLink(h, 'See proof') : null);
       await sleep(700);
     }
@@ -334,6 +435,11 @@ async function overcharge() {
     ]));
     panel.hidden = false;
     if (ok) proof({ refused: r.attempts.length, held: r.balanceAfter! });
+    log({ kind: 'overcharge', text: ok
+      ? `The game billed ${plural(r.attempts.length, 'level')} you never played. All refused. Balance ${ckb(r.balanceBefore!)} before and after`
+      : `The game billed ${plural(r.attempts.length, 'level')} you never played` });
+    meter.classList.remove('held'); void meter.offsetWidth; if (ok) meter.classList.add('held');
+    void readLive();
   } catch { say('The overcharge test could not run. Please try again.'); }
   busy = ''; render();
   if (!inTour) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -347,7 +453,7 @@ async function stop() {
     localStorage.removeItem(BROWSER);
   }
   busy = 'stop'; render();
-  try { session = await api.close(); say(''); } catch { say('Stop did not go through. Please try again.'); }
+  try { session = await api.close(); say(''); if (!mine) log({ kind: 'stop', text: `Stopped. ${ckb(session.returned ?? 0)} goes back`, amount: undefined }); } catch { say('Stop did not go through. Please try again.'); }
   busy = ''; render();
   if (!active()) walletGone();
   if (browser) { if (!active()) my = null; render(); return; }
@@ -380,6 +486,8 @@ async function watchClose(began = Date.now()) {
   }
   bar.value = 100;
   line.textContent = 'Closed on chain';
+  const last = session?.channels?.filter((c) => c.closeTx).at(-1);
+  if (last && !events().some((e) => e.tx === last.closeTx)) log({ kind: 'stop', text: 'Closed on chain', tx: last.closeTx! });
   clock.remove();
   const closed = session?.channels?.filter((c) => c.closeTx) ?? [];
   links.replaceChildren(...closed.map((c, i) => el('li', {}, el('a', { className: 'tx', href: EXPLORER + c.closeTx, target: '_blank', rel: 'noopener' },

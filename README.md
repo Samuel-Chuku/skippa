@@ -12,11 +12,13 @@ It runs on CKB testnet with test coins. Nothing costs you money.
 
 **In someone else's game too.** [cube composer](https://skippa.hirving.dev/games/cube-composer/) is an open-source puzzle game by [David Peter](https://github.com/sharkdp/cube-composer), used under its MIT licence. Adding Skippa took five lines in one file, [shown here](https://skippa.hirving.dev/sdk/#example).
 
+**You can watch the money.** Beside the game, the channel balance is read from the Fiber node every few seconds, with a list of what moved: each skip, the top-up, the refused overcharge and the close.
+
 **Every skip has a proof.** Press **See proof** after a skip. The page asks the game's node again, then checks the payment's secret in your own browser.
 
 **Prefer to hold your own keys?** On [the play page](https://skippa.hirving.dev/play):
-- **Connect wallet** asks your JoyID wallet to approve one payment of 205 test CKB. That funds a real Fiber node running inside your browser, which then pays the game directly, with no popup for each skip. Press Finish and what you didn't spend goes back to your JoyID wallet, minus small network fees.
-- No JoyID? Choose **Send coins by hand instead** and fund it from any CKB wallet or the faucet.
+- **Connect wallet** asks your wallet to approve one payment of 205 test CKB. It lists JoyID, plus any SafePal, MetaMask, Rabby, OKX, UTXO Global or UniSat wallet installed in your browser, connected through [CCC](https://github.com/ckb-devrel/ccc). That funds a real Fiber node running inside your browser, which then pays the game directly, with no popup for each skip. Press Finish and what you didn't spend goes back to your wallet, minus small network fees.
+- No wallet? Choose **Send coins by hand instead** and fund it from any CKB wallet or the faucet.
 - **Use my own Fiber wallet** shows an invoice at each level, to pay from a wallet you already have.
 
 ## What is real and what is mocked
@@ -97,6 +99,7 @@ browser wallet (fiber-js) ──secure WebSocket──> Skippa API (limits only)
 **What protects the player**
 - A game can only ask. Fiber payments are sent by the payer, and the SDK has no call that takes money.
 - The wallet refuses a level that never started, a price other than the agreed one, another session's invoice, and anything past the session cap.
+- **The player sets a limit.** "Stop paying after" starts at 10¢ and the player can change it at any time. The SDK in the browser and, for demo wallets, our payment server both refuse to pay past it, so a game can't go over it. When it is reached the ad comes back.
 - If the balance is short or the network fails, the ad plays. A payment gets 12 seconds at most, so the game never stops.
 
 **Proof of a payment**
@@ -132,7 +135,7 @@ Also on the roadmap: top-ups from Lightning.
 - If a payment takes longer than 12 seconds, the player sees the ad and may still be charged for that skip. It can't happen twice for one level.
 - Players don't hold their own keys when they use a demo wallet.
 - The browser wallet needs at least 205 test CKB: a 100 CKB deposit that Fiber locks until the channel closes, at least 41 to spend, and change. Opening takes about two minutes.
-- JoyID is the only wallet the Connect button supports so far.
+- Our tests of the Connect button use a stand-in signer. We have not yet approved a payment for real with JoyID, SafePal, MetaMask, Rabby, OKX, UTXO Global or UniSat.
 - The browser wallet lives in one browser. Clearing the browser's data loses it, and an open channel can't be recovered from the key backup. It needs a desktop or recent mobile browser.
 - Skippa runs in our own game and one open-source game that we added it to ourselves. No outside studio uses it yet.
 - In cube composer, only the "Next level" button is held back. The game's level menu and its keyboard shortcut still move on without an ad. The game itself is made for wider screens than a phone.

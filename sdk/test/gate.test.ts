@@ -38,6 +38,17 @@ test('never goes over the session cap, and shows the ad instead', async () => {
   assert.deepEqual([seen.pays.length, seen.ads], [3, ['over_budget']]);
 });
 
+test('the player\'s limit stops payments, and can never lift the game\'s cap', async () => {
+  const { gate, seen } = setup();
+  gate.setPlayerLimit(10);
+  for (const l of [1, 2]) { gate.start(l); assert.equal(await gate.level(l), 'paid'); }
+  gate.start(3); assert.equal(await gate.level(3), 'ad');
+  gate.setPlayerLimit(1000); // higher than the game's cap of 16
+  gate.start(4); assert.equal(await gate.level(4), 'paid');
+  gate.start(5); assert.equal(await gate.level(5), 'ad');
+  assert.deepEqual([seen.pays.length, seen.ads], [3, ['over_budget', 'over_budget']]);
+});
+
 test('a resumed session counts what it already spent', async () => {
   const { gate, seen } = setup({ alreadySpent: 11 });
   gate.start(1);

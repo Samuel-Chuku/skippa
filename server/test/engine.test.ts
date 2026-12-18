@@ -144,6 +144,29 @@ test('budget: never spends past the session cap', async () => {
   assert.equal(fiber.sends.length, 3);
 });
 
+test('limit: the player\'s own limit stops payments, the game cannot pass it, and raising it resumes', async () => {
+  const { engine, fiber, play, cfg } = await setup();
+  engine.start(T);
+  assert.equal(engine.setLimit(T, cfg.price * 2).limit, cfg.price * 2);
+  for (let l = 1; l <= 2; l++) assert.equal((await play(T, l)).status, 'paid');
+  assert.deepEqual(await play(T, 3), { status: 'refused', reason: 'over_limit' });
+  assert.equal(fiber.sends.length, 2);
+  engine.setLimit(T, cfg.price * 3);
+  assert.equal((await play(T, 4)).status, 'paid');
+  engine.setLimit(T, null);
+  assert.equal((await play(T, 5)).status, 'paid');
+});
+
+test('live balance: read from the node, it falls with each payment and matches our records', async () => {
+  const { engine, play, cfg } = await setup();
+  engine.start(T);
+  const before = (await engine.liveBalance(T)).channels[0];
+  await play(T, 1);
+  const after = (await engine.liveBalance(T)).channels[0];
+  assert.equal(before.balance! - after.balance!, cfg.price);
+  assert.equal(after.balance, after.recorded);
+});
+
 test('run dry: falls back to the ad, then top-up resumes at once on the reserve without opening a channel', async () => {
   const { engine, fiber, play, store } = await setup();
   engine.start(T);

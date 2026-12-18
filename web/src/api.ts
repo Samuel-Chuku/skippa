@@ -4,7 +4,7 @@ const BASE: string = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/ap
 export const EXPLORER = 'https://testnet.explorer.nervos.org/transaction/';
 
 export type Session = {
-  id: string; status: 'waiting' | 'active' | 'closing' | 'closed'; price: number; cap: number; position?: number;
+  id: string; status: 'waiting' | 'active' | 'closing' | 'closed'; price: number; cap: number; limit?: number | null; position?: number;
   balance?: number; spent?: number; levelsPaid?: number; adsSeen?: number; level?: number; toppedUp?: boolean; own?: boolean;
   lastPayment?: { payment_hash: string; level: number; amount: number } | null;
   returned?: number | null; closingAt?: number | null;
@@ -20,6 +20,7 @@ export type Overcharge = {
   attempts: { level: number; amount: number; paymentHash: string; result: PayResult }[];
   balanceBefore: number | null; balanceAfter: number | null;
 };
+export type Live = { at: number; channels: { id: string; capacity: number; balance: number | null; recorded: number }[] };
 export class ApiError extends Error { constructor(readonly code: number, message: string) { super(message); } }
 
 const KEY = 'skippa.token';
@@ -68,4 +69,6 @@ export const api = {
   topup: () => call<Session>('POST', '/topup', {}),
   overcharge: () => call<Overcharge>('POST', '/overcharge', {}, 20_000),
   close: () => call<Session>('POST', '/close', {}),
+  limit: (amount: number | null) => call<Session>('POST', '/limit', { amount }),
+  live: () => call<Live>('GET', '/channel'),
 };

@@ -2,7 +2,10 @@
 // An ordinary wallet cannot pay over Fiber itself. This page is not isolated, so the wallet's popup can answer it.
 import './style.css';
 import { ccc } from '@ckb-ccc/core';
+import { Eip6963 } from '@ckb-ccc/eip6963';
 import { JoyId } from '@ckb-ccc/joy-id';
+import { UniSat } from '@ckb-ccc/uni-sat';
+import { UtxoGlobal } from '@ckb-ccc/utxo-global';
 import { api, EXPLORER } from './api.ts';
 import { CKB_RPC, fromAddress } from './ckb.ts';
 import { CKB, funding, home, isAble, NEEDED, savedKeys, SPENDABLE } from './keys.ts';
@@ -13,23 +16,46 @@ const box = document.getElementById('step')!;
 const test = location.search.includes('test');
 const game = (how = '') => `/play/${[test && 'test', how].filter(Boolean).join('&').replace(/^(?=.)/, '?')}`;
 const client = new ccc.ClientPublicTestnet({ url: CKB_RPC });
-const signer = new JoyId.CkbSigner(client, 'Skippa', `${location.origin}/favicon.svg`);
+
+// Every wallet the player can use. JoyID needs nothing installed; the others are found in this browser.
+type Wallet = { name: string; icon?: string; signer: ccc.Signer };
+const wallets: Wallet[] = [{ name: 'JoyID', signer: new JoyId.CkbSigner(client, 'Skippa', `${location.origin}/favicon.svg`) }];
+const found = () => { if (!box.dataset.choosing) return; start(); };
+new Eip6963.SignerFactory(client).subscribeSigners((signer, detail) => {
+  if (wallets.some((w) => w.name === detail?.info.name)) return;
+  wallets.push({ name: detail?.info.name ?? 'Browser wallet', icon: detail?.info.icon, signer }); found();
+});
+for (const w of [...UtxoGlobal.getUtxoGlobalSigners(client), ...UniSat.getUniSatSigners(client)]) wallets.push({ name: w.name, signer: w.signer });
+const CHOSEN = 'skippa.wallet-name';
+let signer: ccc.Signer = wallets[0].signer, walletName = 'JoyID';
 
 const show = (title: string, ...kids: Child[]) => box.replaceChildren(el('h2', {}, title), ...keep(kids));
 const byHand = () => el('a', { href: game('mine') }, 'Send coins by hand instead');
 const closedPopup = (e: unknown) => /popup|cancel|reject|denied|closed/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
 
 function start(problem = '') {
-  const go = button('Connect JoyID', 'is-primary', async () => {
-    go.disabled = true; go.textContent = 'Waiting for JoyID';
-    try { await signer.connect(); } catch (e) { start(closedPopup(e) ? 'JoyID was closed before it connected.' : 'JoyID could not connect. Please try again.'); return; }
-    await review();
-  });
+  box.dataset.choosing = '1';
+  const pick = (w: Wallet, i: number) => {
+    const go = button(`Connect ${w.name}`, i === 0 ? 'is-primary wallet-pick' : 'wallet-pick', async () => {
+      delete box.dataset.choosing;
+      go.disabled = true; go.textContent = `Waiting for ${w.name}`;
+      signer = w.signer; walletName = w.name;
+      try { await signer.connect(); } catch (e) { start(closedPopup(e) ? `${w.name} was closed before it connected.` : `${w.name} could not connect. Please try again.`); return; }
+      localStorage.setItem(CHOSEN, w.name);
+      await review();
+    });
+    if (w.icon) go.prepend(el('img', { src: w.icon, alt: '', width: 24, height: 24 }));
+    return go;
+  };
   show('Choose your wallet', problem && el('p', { role: 'alert' }, problem),
-    el('p', {}, 'JoyID opens with your fingerprint, face or device PIN. There is nothing to install.'), go, byHand());
+    el('div', { className: 'wallets' }, ...wallets.map(pick)),
+    el('p', { className: 'fine' }, wallets.length > 1
+      ? 'JoyID opens with your fingerprint, face or device PIN. The others are wallets found in this browser.'
+      : 'JoyID opens with your fingerprint, face or device PIN, with nothing to install. Use SafePal, MetaMask, Rabby, OKX, UTXO Global or UniSat? Open this page in the browser where it is installed and it shows up here.'),
+    byHand());
 }
 
-const change = () => button('Use a different wallet', '', async () => { await signer.disconnect(); start(); });
+const change = () => button('Use a different wallet', '', async () => { localStorage.removeItem(CHOSEN); await signer.disconnect(); start(); });
 
 async function review(problem = '') {
   show('Checking your wallet', el('p', { role: 'status' }, 'Looking up your balance'));
@@ -61,10 +87,10 @@ async function review(problem = '') {
     go.disabled = true; alert.hidden = true;
     const say = (text: string) => { alert.textContent = text; alert.hidden = false; go.disabled = false; };
     if (!signed) {
-      go.textContent = 'Waiting for JoyID';
+      go.textContent = `Waiting for ${walletName}`;
       try { signed = await signer.signOnlyTransaction(tx); } catch (e) {
         go.textContent = `Approve ${NEEDED / CKB} CKB`;
-        say(closedPopup(e) ? 'You closed JoyID, so nothing was sent.' : 'JoyID could not sign. Nothing was sent. Please try again.');
+        say(closedPopup(e) ? `You closed ${walletName}, so nothing was sent.` : `${walletName} could not sign. Nothing was sent. Please try again.`);
         return;
       }
     }
@@ -94,7 +120,13 @@ async function boot() {
   const coming = funding.get();
   if (!isAble()) show('Start from the game', el('p', {}, 'The game checks that your browser can run a Fiber wallet before you send it any coins.'), el('a', { className: 'nes-btn is-primary', href: game() }, 'Go to the game'));
   else if (coming) show('Your coins are on the way', el('p', {}, 'You already approved a payment.'), el('a', { href: EXPLORER + coming.hash }, 'See your payment'), el('a', { className: 'nes-btn is-primary', href: game() }, 'Back to the game'));
-  else if (await signer.isConnected().catch(() => false)) await review();
-  else start();
+  else {
+    const name = localStorage.getItem(CHOSEN);
+    if (name) await new Promise((r) => setTimeout(r, 300)); // browser wallets announce themselves in the first moments
+    const w = wallets.find((x) => x.name === name);
+    if (w) { signer = w.signer; walletName = w.name; }
+    if (w && await signer.isConnected().catch(() => false)) await review();
+    else start();
+  }
 }
 void boot();

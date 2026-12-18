@@ -54,7 +54,7 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
         const field = el('textarea', { readOnly: true, value: wallet.address, rows: 4, ariaLabel: 'Your CKB testnet address' });
         const line = el('p', { role: 'status' }, 'Waiting for your test CKB');
         show('Add test coins', connectButton('is-primary'), el('p', {}, `Or send at least ${Math.ceil(NEEDED / 1e8)} CKB on testnet to this address, from any CKB wallet or the free faucet.`),
-          qr(wallet.address, 'Address'), field, copyButton('Copy address', '', () => wallet.address, () => field.select()),
+          el('div', { className: 'addr' }, qr(wallet.address, 'Address'), el('div', {}, field, copyButton('Copy address', '', () => wallet.address, () => field.select()))),
           el('a', { href: FAUCET, target: '_blank', rel: 'noopener' }, 'Get free test CKB from the faucet'),
           line, el('p', { className: 'fine' }, '100 CKB is a deposit that Fiber locks while the channel is open, and you get it back when you finish. You can keep playing while you wait.'), backup(wallet), cancel());
         while (balance < NEEDED) {

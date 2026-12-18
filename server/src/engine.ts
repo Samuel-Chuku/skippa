@@ -3,7 +3,7 @@ import type { Config } from './config.ts';
 import { RpcError, type Fiber } from './fiber.ts';
 import type { Channel, Invoice, Payment, Receipt, Session, Store } from './store.ts';
 
-export type Refusal = 'level_not_started' | 'wrong_price' | 'wrong_invoice' | 'invoice_already_used' | 'over_budget';
+export type Refusal = 'level_not_started' | 'wrong_price' | 'wrong_invoice' | 'invoice_already_used' | 'over_budget' | 'over_limit';
 export type PayResult =
   | { status: 'paid'; receipt: Receipt }
   | { status: 'ad'; reason: 'low_balance' | 'payment_failed' }
@@ -74,7 +74,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   }
 
   function view(s: Session) {
-    const base = { id: s.id, status: s.status, price: cfg.price, cap: cfg.price * cfg.capLevels };
+    const base = { id: s.id, status: s.status, price: cfg.price, cap: cfg.price * cfg.capLevels, limit: s.player_limit };
     if (s.status === 'waiting') {
       const queue = all<{ id: string }>("SELECT id FROM sessions WHERE status = 'waiting' ORDER BY created_at, rowid");
       return { ...base, position: queue.findIndex((q) => q.id === s.id) + 1 };
@@ -200,6 +200,7 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
       if (get('SELECT 1 FROM payments WHERE payment_hash = ?', hash)) return refuse('invoice_already_used');
       const spent = get<{ n: number }>("SELECT coalesce(sum(amount), 0) n FROM payments WHERE session = ? AND status != 'failed'", s.id)!.n;
       if (spent + cfg.price > cfg.price * cfg.capLevels) return refuse('over_budget');
+      if (s.player_limit !== null && spent + cfg.price > s.player_limit) return refuse('over_limit');
       const c = channel(inUse(s).at(-1)!);
       if (c.capacity - spentOn(c.id) < cfg.price) return { status: 'ad', reason: 'low_balance' };
       run("INSERT INTO payments VALUES (?, ?, ?, ?, ?, 'pending', ?)", hash, s.id, level, c.id, cfg.price, now());
@@ -304,6 +305,28 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   }
 
   // Instant: the reserve was leased with the session.
+  /** The player's own spending limit. The wallet refuses to pay past it, whatever the game asks. */
+  function setLimit(token: string, amount: number | null) {
+    const s = active(token);
+    run('UPDATE sessions SET player_limit = ? WHERE id = ?', amount, s.id);
+    return view(byId(s.id));
+  }
+
+  /** The balance as the Fiber node reports it right now, for each channel this session uses. */
+  async function liveBalance(token: string) {
+    const s = demoOnly(auth(token));
+    if (!s.main) return { channels: [], at: now() };
+    const ids = inUse(s);
+    const nodes = await fiber.channels();
+    return {
+      at: now(),
+      channels: ids.map((id) => {
+        const c = channel(id), n = nodes.find((x) => x.id === id);
+        return { id, capacity: c.capacity, balance: n ? n.localBalance : null, recorded: c.capacity - spentOn(id) };
+      }),
+    };
+  }
+
   function topup(token: string) {
     const s = demoOnly(active(token));
     run('UPDATE sessions SET topped_up = 1 WHERE id = ?', s.id);
@@ -459,6 +482,6 @@ export function createEngine(store: Store, fiber: Fiber, cfg: Config, log: (...a
   /** False when the nodes have not answered for a minute. */
   const healthy = () => now() - lastGoodPass < 60_000;
 
-  return { healthy, dashboard, start, startOwn, check, read, startLevel, invoice, pay, adShown, overcharge, verify, proof, topup, close, tick, receipts, stats };
+  return { healthy, dashboard, start, startOwn, check, read, startLevel, invoice, pay, adShown, overcharge, verify, proof, setLimit, liveBalance, topup, close, tick, receipts, stats };
 }
 export type Engine = ReturnType<typeof createEngine>;

@@ -45,6 +45,7 @@ export function fakeFiber() {
       await new Promise((r) => setTimeout(r, 5));
       if (f.payMode === 'reject') throw new RpcError('no route');
       i.paid = true;
+      for (const c of channels.values()) if (c.outpoint === outpoint) c.localBalance -= _amount;
       payments.set(i.hash, 'Success');
       if (f.payMode === 'timeout-but-paid') throw new Error('timed out');
     },

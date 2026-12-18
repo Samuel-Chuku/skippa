@@ -89,6 +89,12 @@ export function createApi(engine: Engine, cfg: Config, o: { allowOrigins: string
         case 'POST /ad': return reply(200, engine.adShown(token(), asLevel((await body(req)).level)));
         case 'POST /overcharge': return reply(200, await engine.overcharge(token()));
         case 'POST /topup': return reply(200, engine.topup(token()));
+        case 'POST /limit': {
+          const a = (await body(req)).amount;
+          if (a !== null && !(typeof a === 'number' && Number.isSafeInteger(a) && a >= 0 && a <= 1e12)) throw new UserError(400, 'amount must be a whole number of shannons, or null.');
+          return reply(200, engine.setLimit(token(), a as number | null));
+        }
+        case 'GET /channel': return reply(200, await engine.liveBalance(token()));
         case 'POST /close': return reply(200, engine.close(token()));
         default: throw new UserError(404, 'Not found.');
       }

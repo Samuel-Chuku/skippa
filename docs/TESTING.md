@@ -8,7 +8,7 @@ You need Node 24 or newer, and Chrome or Chromium for the browser tests.
 
 | What | Command | Needs |
 |---|---|---|
-| 59 unit tests, types and build | `npm ci && npm test && npm run typecheck && npm run build -w web` | Nothing else. Fiber is replaced by a test double. GitHub runs the same on every push |
+| 62 unit tests, types and build | `npm ci && npm test && npm run typecheck && npm run build -w web` | Nothing else. Fiber is replaced by a test double. GitHub runs the same on every push |
 | Browser tests on the live site | `npm run e2e` | Internet. About 8 minutes |
 | One browser test | `npm run e2e -- https://skippa.hirving.dev cube-desktop` | Internet |
 | The wallet inside the browser | `TEST_WALLET=.test-wallet.json npm run e2e -- https://skippa.hirving.dev wallet` | 400 test CKB. The first run makes a throwaway key and prints its address |
@@ -41,7 +41,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app -w /app node:24-alpine \
 | `wallet` | A Fiber node in the browser opens a channel, pays for two skips and closes on chain |
 | `connect` | One approval funds the browser wallet, even if the network drops while sending and the page is reloaded. Everything unspent returns |
 
-The unit tests cover the money rules: one payment per level, no replay across levels or sessions, the wrong price, the session cap, a payment whose outcome is unknown, restarts, the queue, the limits on public endpoints, and the SDK's 12 second limit.
+The unit tests cover the money rules: one payment per level, no replay across levels or sessions, the wrong price, the session cap, the player's own limit (which a game can't lift), the channel balance read from the node, a payment whose outcome is unknown, restarts, the queue, the limits on public endpoints, and the SDK's 12 second limit.
 
 ## Results
 
@@ -61,6 +61,10 @@ After the refill fix we ran everything again from a fresh copy of commit `4e4526
 | Channels closed on chain | 40 to 72 s |
 | Five players, 50 payments | Median 0.18 s, slowest 0.29 s, all paid |
 | An old payment used again for another level | Refused |
+
+### Spending limit, live balance and more wallets, 18 December 2026
+
+Run on a local build against the live testnet server. Nothing failed: 62 unit tests, `first-screen-desktop`, `first-screen-phone`, `tour-desktop`, `tour-phone`, `joyid` and `connect` with the stand-in signer. A scripted tour also set the limit to 2¢: after three skips the ad came back, with an offer to raise the limit, and raising it resumed skipping. The balance beside the game matched the node's after every skip, and stayed the same after the refused overcharge. `cube-desktop` and `cube-phone` can only run against the live site, so they run again after this is published.
 
 ### First browser tests, 17 December 2026
 
@@ -111,11 +115,11 @@ In the stalled run, our load test also asked again too quickly and hit the serve
 
 ## What is not proven
 
-- **A real JoyID approval** is not covered by any automated test. It needs a person with a passkey. The tests open the real popup, and use a stand-in signer for the rest.
+- **A real wallet approval** is not covered by any automated test. It needs a person: JoyID with a passkey, or SafePal, MetaMask, Rabby, OKX, UTXO Global or UniSat installed in a browser. The tests open the real JoyID popup, and use a stand-in signer for the rest.
 - **Real phones.** Phone tests use a phone-sized screen in desktop Chrome. Safari and Firefox are untested.
 - **Real distances.** We have no timings from players around the world. On one poor home connection, some browser wallet skips took 10 s or more.
 - **More than five players at once.** There are six demo wallets. The next visitor waits in a queue for about a minute or longer, and payments can slow down while a new wallet is opened for them.
 - **A slow skip can still be charged.** If a payment takes longer than 12 seconds, the player sees the ad, and the payment may still arrive afterwards. It counts towards the session cap, and that level can't be charged twice.
 - **Whether players will pay.** We have run no study with real players. The sources in the README are about ads and purchases in general, not about this product.
-- **Security.** No outside audit. `npm audit` lists seven known issues under the JoyID connector, four of them high. The high ones come from `ws`, a server-side library that browsers don't use. The low ones come from `elliptic`, which has no fix yet.
+- **Security.** No outside audit. `npm audit` lists ten known issues under the wallet connectors, seven of them high. They all come from two libraries that CCC brings in: `ws`, a server-side library that browsers don't use, behind the high ones, and `elliptic`, which has no fix yet, behind the low ones.
 - **Mainnet.** Everything here ran on testnet.

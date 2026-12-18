@@ -7,6 +7,7 @@ export type Session = {
   main: string | null; reserve: string | null; topped_up: number; started_level: number;
   returned: number | null; created_at: number; last_action: number; closing_at: number | null; test: number;
   own: number; // 1 when the player pays from their own Fiber wallet
+  player_limit: number | null; // the most the player allows this session to spend, in shannons
 };
 export type Channel = {
   id: string; outpoint: string; capacity: number; state: 'ready' | 'leased' | 'closing' | 'closed' | 'lost';
@@ -55,6 +56,9 @@ export function openStore(path: string) {
   }
   if (!db.prepare('PRAGMA table_info(sessions)').all().some((c: any) => c.name === 'own')) {
     db.exec('ALTER TABLE sessions ADD COLUMN own INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!db.prepare('PRAGMA table_info(sessions)').all().some((c: any) => c.name === 'player_limit')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN player_limit INTEGER');
   }
   const get = <T>(sql: string, ...p: any[]) => db.prepare(sql).get(...p) as T | undefined;
   const all = <T>(sql: string, ...p: any[]) => db.prepare(sql).all(...p) as T[];
