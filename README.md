@@ -27,13 +27,17 @@ The tour and play pages show everything at once on purpose: the channel balance,
 
 ## What is real and what is mocked
 
+Fiber payments, channels, spending limits and refunds are real, on CKB testnet. The ads are labelled placeholders. The naira top-up is a simulated demo of the mainnet path: no money moves and no payment provider is involved.
+
 | Part | Status |
 |---|---|
 | Fiber channels, payments, receipts and closing transactions | Real, on CKB testnet |
 | Overcharge refusal | Real invoices from the game's node, refused by the wallet |
 | Topping up | Real switch to a second funded channel |
+| Spending limit | Real. The SDK in the browser and, for demo wallets, our payment server both refuse to pay past it |
+| Refunds | Real. Stop closes the channel on chain and returns everything unspent |
 | The ad | **Mocked.** A labelled placeholder |
-| "Top up ₦100 by bank transfer or card" | **The naira payment is mocked** and labelled "Demo, no real payment". No provider is connected and no details are asked for. The channel switch that follows is real. It adds a fixed amount of test coins, not ₦100 at a live rate |
+| "Top up ₦500 by bank transfer or card" | **The naira payment is simulated** and labelled "Demo: no real payment is made". No provider is connected and no details are asked for. The channel switch that follows is real. It adds a fixed amount of test coins, not ₦500 at a live rate |
 | Paying from your own Fiber wallet | Real. The payment crosses the public Fiber testnet to the game's node, and our demo wallets play no part |
 | The wallet in your browser | Real. A Fiber node (fiber-js 0.10.1) with keys made and kept in your browser, and its own channel to the game |
 | Demo wallets | Hosted by us. Our server runs both the player's node and the game's node, so you can try it without installing anything. Unspent coins return to our demo wallet |
@@ -118,6 +122,26 @@ browser wallet (fiber-js) ──secure WebSocket──> Skippa API (limits only)
 
 **Public endpoints** are limited per address and per day, and every outside call has a timeout. A low balance on either node raises an alert.
 
+## Getting players in
+
+**Today, on testnet**
+- **One-click demo wallet.** A player presses "Play without ads, no wallet" and gets a wallet we host, with a funded Fiber channel. Nothing to install, nothing to sign.
+- **Their own wallet.** "Connect wallet" works with JoyID, and with wallets the browser announces itself, such as SafePal, MetaMask, Rabby and OKX, plus UTXO Global and UniSat. One approval funds a Fiber wallet that runs in the player's browser. After that, skips need no popup. We have tested this with a stand-in signer, not yet with a real approval in each of these wallets.
+
+**The mainnet plan.** None of this is built. The app only simulates the naira step.
+1. When an ad is about to play, the player is offered a naira top-up. No app, no exchange account and no seed phrase.
+2. They pay by bank transfer or card, through a licensed local payment partner.
+3. The naira becomes USDI, and a Fiber LSP opens a channel to the player's browser wallet. In the hosted LSP model, signing keys and control of the funds stay with the player.
+4. The player sees a naira balance. Each skip takes half a cent from it.
+5. Cashing out to a bank is on the roadmap.
+
+**Why this is easy for players.** They arrive through games they already play. The developer never touches the money. The ad stays the free default, so nobody has to pay to keep playing.
+
+**What has to be true first**
+- An integration with a payment partner.
+- USDI liquidity on Fiber mainnet. Public nodes hold none yet.
+- An LSP serving our players.
+
 ## The path to mainnet
 
 This is a plan. None of it is built, and the demo only simulates the naira step.
@@ -129,7 +153,7 @@ This is a plan. None of it is built, and the demo only simulates the naira step.
 What that depends on:
 - **A newer Fiber release.** v0.10.1, which Skippa runs, has no LSP support. Hosted LSP and its `lsp_*` RPCs first appear in the v0.11.0 release candidates. They register and manage players as tenants. The channels themselves open through `open_channel_with_external_funding`, where the player's side signs, so the game needs a built-in signer.
 - **USDI liquidity.** Fiber's public mainnet nodes hold no USDI yet, according to its documentation.
-- **A licensed partner** for naira, and its fees. ₦100 is a small amount for a bank or card payment, so the real minimum may have to be higher.
+- **A licensed partner** for naira, and its fees. ₦500 is a small amount for a bank or card payment, so the real minimum may have to be higher.
 
 Also on the roadmap: top-ups from Lightning.
 

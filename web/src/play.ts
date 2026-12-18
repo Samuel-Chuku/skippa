@@ -329,7 +329,7 @@ function ready() {
 
 const topUpButtons = (lead: boolean) => [
   button('Top up', lead ? 'is-primary' : '', () => void topUp(), !!busy),
-  button('Top up ₦100 by bank transfer or card', '', topUpNaira, !!busy),
+  button('Top up ₦500 by bank transfer or card', '', topUpNaira, !!busy),
 ];
 
 /** The real step: the session switches to the second channel it already holds. */
@@ -348,22 +348,22 @@ async function topUp(): Promise<boolean> {
 // The bank or card part is simulated and says so. Only the channel switch at the end is real.
 function topUpNaira() {
   const box = el('dialog', { className: 'fiat' });
-  const label = el('p', { className: 'demo-tag' }, 'Demo, no real payment');
+  const label = el('p', { className: 'demo-tag' }, 'Demo: no real payment is made');
   const close = () => box.close();
   box.addEventListener('close', () => { box.remove(); game.pause(false); });
   const option = (value: string, checked: boolean) => el('label', { className: 'auto' }, el('input', { type: 'radio', name: 'way', value, checked }), el('span', {}, value));
-  const form = () => box.replaceChildren(label, el('h2', {}, 'Top up ₦100'),
+  const form = () => box.replaceChildren(label, el('h2', {}, 'Top up ₦500'),
     option('Bank transfer', true), option('Card', false),
     el('p', {}, 'In a live game, a payment partner takes over here. This demo asks for no details and charges nothing.'),
     el('div', { className: 'actions' }, button('Confirm demo payment', 'is-primary', confirm), button('Cancel', '', close)));
   async function confirm() {
-    box.replaceChildren(label, el('h2', {}, 'Top up ₦100'), el('p', { role: 'status' }, 'Simulating the payment'));
+    box.replaceChildren(label, el('h2', {}, 'Top up ₦500'), el('p', { role: 'status' }, 'Simulating the payment'));
     await sleep(1500);
-    box.replaceChildren(label, el('h2', {}, 'Top up ₦100'), el('p', { role: 'status' }, 'Simulated payment confirmed. Adding your test coins'));
+    box.replaceChildren(label, el('h2', {}, 'Top up ₦500'), el('p', { role: 'status' }, 'Simulated payment confirmed. Adding your test coins'));
     if (!(await topUp())) { form(); return; }
     box.replaceChildren(label, el('h2', {}, 'You can skip again'),
       el('p', {}, `Your balance is now ${ckb(session!.balance!)}, in a second Fiber channel. That switch was real.`),
-      el('p', { className: 'fine' }, 'The demo adds a fixed amount of test coins. It is not ₦100 converted at today\'s rate.'),
+      el('p', { className: 'fine' }, 'The demo adds a fixed amount of test coins. It is not ₦500 converted at today\'s rate.'),
       el('div', { className: 'actions' }, button('Keep playing', 'is-primary', close)));
   }
   form();
