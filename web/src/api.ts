@@ -23,7 +23,8 @@ export type Overcharge = {
 export type Live = { at: number; channels: { id: string; capacity: number; balance: number | null; recorded: number }[] };
 export class ApiError extends Error { constructor(readonly code: number, message: string) { super(message); } }
 
-const KEY = 'skippa.token';
+// The tour keeps its own session, so it always uses a demo wallet, whatever was chosen on the play page.
+const KEY = location.pathname.startsWith('/try') ? 'skippa.tour-token' : 'skippa.token';
 export const token = {
   get: () => localStorage.getItem(KEY),
   create() {

@@ -115,6 +115,8 @@ function drawMeter() {
   meter.hidden = false;
 }
 
+const playForMe = () => el('label', { className: 'auto' }, el('input', { type: 'checkbox', checked: pilot, onchange: (e: Event) => { pilot = (e.target as HTMLInputElement).checked; game.autopilot(pilot); } }), el('span', {}, 'Play for me, faster'));
+
 /** A short notice over the game, so every paid skip is seen. */
 function toast(...kids: Child[]) {
   toastBox.replaceChildren(...keep(kids)); toastBox.hidden = false;
@@ -140,7 +142,8 @@ function render() {
     cell('Ads seen', ads ? String(ads) : 'None yet'),
     ...(s?.channels || s?.own ? [
       spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
-      ...(pasted() || (s.own && !active()) ? [cell('Paying from', 'Your wallet')] : s.status === 'active' ? [] : [cell('Balance', 'Returned')]),
+      s.own ? (my || localStorage.getItem(BROWSER) === s.id ? cell('Paying with', 'Browser wallet', 'Yours, in this browser') : cell('Paying with', 'Your Fiber node', 'Invoice by invoice')) : cell('Paying with', 'Demo wallet', 'Lent by us'),
+      ...(s.status === 'active' || s.own ? [] : [cell('Balance', 'Returned')]),
     ] : []),
   );
   const last = s?.lastPayment;
@@ -162,6 +165,11 @@ function render() {
     list.push(button('Let the game overcharge me', '', overcharge, !!busy));
     list.push(button('Stop', 'is-error', stop, !!busy));
   }
+  // Shortcuts, so trying it does not mean playing every level. Each level still pays, or shows the ad, as usual.
+  if (!inTour && active()) list.push(el('div', { className: 'shortcuts' }, el('p', { className: 'fine' }, 'Shortcuts'),
+    button('Finish this level for me', '', () => rush(1), !!busy),
+    ...(pasted() ? [] : [button(rushLeft ? 'Skipping levels' : 'Skip the next 5 levels', '', () => { auto.checked = true; rush(5); }, !!rushLeft || !!busy)]),
+    playForMe()));
   actions.replaceChildren(...(inTour ? [] : list));
   drawTour();
   drawMeter();
@@ -213,7 +221,8 @@ async function payFromOwnWallet(n: number, invoice: string): Promise<PayResult> 
     el('div', { className: 'invoice' }, qr(invoice),
       el('ol', {}, el('li', {}, 'Copy it, or scan it.'), el('li', {}, 'Pay it from your Fiber testnet node: ', el('code', {}, 'send_payment'), ' with this invoice.'), el('li', {}, 'This screen moves on by itself once it is paid.'))),
     copy, field, button(`Watch ad (${AD_SECONDS} s)`, '', () => pickAd()), status,
-    el('p', { className: 'fine' }, 'Paying by hand at every level? Press Finish, then Connect wallet. A wallet in your browser pays each level by itself.'));
+    el('p', { className: 'fine' }, 'Paying by hand at every level? A wallet in your browser pays each level by itself. Connect JoyID, SafePal, MetaMask or another wallet to fund it.'),
+    button('Switch to Connect wallet', '', async () => { await stop(); location.href = `/connect/${location.search.includes('test') ? '?test' : ''}`; }));
   while (!ad && Date.now() < end) {
     const r = await Promise.race([api.check(n).catch(() => null), adPicked]);
     if (r?.status === 'paid') return r;
@@ -532,7 +541,7 @@ function drawTour() {
   // After Stop the tour is over, whichever steps were skipped.
   const now = ended ? -1 : steps.findIndex((x) => !x.done);
   const step = steps[now];
-  const play = el('label', { className: 'auto' }, el('input', { type: 'checkbox', checked: pilot, onchange: (e: Event) => { pilot = (e.target as HTMLInputElement).checked; game.autopilot(pilot); } }), el('span', {}, 'Play for me, faster'));
+  const play = playForMe();
   tourBox.replaceChildren(...keep(step ? [
     el('div', {}, el('p', { className: 'fine' }, `Step ${now + 1} of ${steps.length}`), el('h1', {}, step.title), el('p', {}, step.todo)),
     el('div', { className: 'actions' }, ...(step.buttons?.() ?? []), active() && play),

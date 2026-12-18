@@ -211,3 +211,6 @@ body[data-tour] .panel { order: -1; }
 .overlay .invoice .qr { width: min(11rem, 42%); }
 .overlay .invoice ol { margin: 0; padding-left: 1.25rem; text-align: left; display: grid; gap: .375rem; max-width: 18rem; font-size: .9375rem; }
 .overlay code { font-family: ui-monospace, monospace; color: #35d0cd; }
+.shortcuts { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding-top: .5rem; border-top: 2px dashed var(--line); margin-top: .25rem; }
+.shortcuts > .fine { flex-basis: 100%; }
+.shortcuts .nes-btn { margin: 0; }

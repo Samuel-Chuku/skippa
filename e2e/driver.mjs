@@ -45,7 +45,7 @@ export async function launch({ width = 1280, height = 900, mobile = false, dark 
     /** Presses the first visible button or link with this text, or fails. */
     async press(text) {
       for (let i = 0; i < 100; i++) {
-        if (await js(`(()=>{const b=[...document.querySelectorAll('button,a.nes-btn,label')].find(b=>b.textContent.includes(${JSON.stringify(text)})&&!b.disabled&&b.offsetParent);b?.click();return !!b})()`)) return;
+        if (await js(`(()=>{const t=${JSON.stringify(text)},all=[...document.querySelectorAll('button,a.nes-btn,label')].filter(b=>!b.disabled&&b.offsetParent);const b=all.find(b=>b.textContent.trim()===t)??all.find(b=>b.textContent.includes(t));b?.click();return !!b})()`)) return;
         await sleep(50);
       }
       throw new Error(`There is no "${text}" button.`);
