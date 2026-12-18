@@ -42,7 +42,7 @@ function render() {
     : `Updated ${new Date(loadedAt).toLocaleTimeString()}. Testnet coins.`;
   $('by-level').hidden = empty;
   $('rows').replaceChildren(...d.levels.map((l) => {
-    const tr = el('tr'); tr.append(el('td', String(l.level)), el('td', String(l.paid)), el('td', String(l.ads)), el('td', ckb(l.earned)));
+    const tr = el('tr'); tr.append(el('td', String(l.level)), el('td', String(l.paid)), el('td', String(l.ads)), el('td', l.earned ? ckb(l.earned) : 'Ad shown instead'));
     return tr;
   }));
 

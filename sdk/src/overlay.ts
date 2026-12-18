@@ -136,7 +136,7 @@ export function levelGate(o: OverlayOptions) {
 
   function paid(ms: number) {
     const { note } = ui();
-    const proof = node('a', { target: '_blank', rel: 'noopener' }, 'See proof');
+    const proof = node('a', { target: '_blank', rel: 'noopener' }, 'See proof ↗');
     if (hash && o.receipts) proof.href = `${o.receipts}?h=${hash}`;
     note.replaceChildren(`Ad skipped, ${(link!.price / 1e8).toFixed(2)} CKB paid in ${(ms / 1000).toFixed(1)} s`,
       ...(proof.href ? [proof] : []),

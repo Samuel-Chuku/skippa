@@ -7,7 +7,7 @@ import { ckb, copyButton, el, keep, sleep, button, type Child } from './ui.ts';
 import { NEEDED, startWallet, WalletError, type ChannelView, type Wallet } from './wallet.ts';
 
 const FAUCET = 'https://faucet.nervos.org/';
-const tx = (hash: string, text: string) => el('a', { href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
+const tx = (hash: string, text: string) => el('a', { className: 'tx', href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
 const why = (e: unknown) => (e instanceof WalletError ? e.message : 'Your browser wallet ran into a problem. Reload the page to try again.');
 
 export type MyWallet = { wallet: Wallet; channel: ChannelView };

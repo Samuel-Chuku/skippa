@@ -8,7 +8,7 @@ const HASH = /^0x[0-9a-f]{64}$/;
 const hash = new URLSearchParams(location.search).get('h') ?? '';
 const carried = location.hash.slice(1); // a browser wallet hands over its secret here, which is never sent to a server
 const show = (...kids: Child[]) => box.replaceChildren(el('h1', {}, 'Payment proof'), ...keep(kids));
-const tx = (id: string, text: string) => el('a', { href: EXPLORER + id, target: '_blank', rel: 'noopener' }, text);
+const tx = (id: string, text: string) => el('a', { className: 'tx', href: EXPLORER + id, target: '_blank', rel: 'noopener' }, text);
 
 async function sha256(hex: string) {
   const bytes = Uint8Array.from(hex.slice(2).match(/../g)!, (x) => parseInt(x, 16));

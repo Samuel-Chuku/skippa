@@ -52,7 +52,7 @@ function rush(levels: number) { rushLeft = levels - 1; if (game.peek().state !==
 
 const secrets = new Map<string, string>(); // from the browser wallet: only the payer learns a payment's secret
 /** A page that proves one payment. It opens in a new tab, so the game stays where it is. */
-const proofLink = (hash: string, text: string) => el('a', { href: `/receipt/?h=${hash}${secrets.has(hash) ? `#${secrets.get(hash)}` : ''}`, target: '_blank', rel: 'noopener' }, text);
+const proofLink = (hash: string, text: string) => el('a', { className: 'tx', href: `/receipt/?h=${hash}${secrets.has(hash) ? `#${secrets.get(hash)}` : ''}`, target: '_blank', rel: 'noopener' }, text);
 
 // ---------- drawing the page around the game ----------
 function render() {
@@ -382,7 +382,7 @@ async function watchClose(began = Date.now()) {
   line.textContent = 'Closed on chain';
   clock.remove();
   const closed = session?.channels?.filter((c) => c.closeTx) ?? [];
-  links.replaceChildren(...closed.map((c, i) => el('li', {}, el('a', { href: EXPLORER + c.closeTx, target: '_blank', rel: 'noopener' },
+  links.replaceChildren(...closed.map((c, i) => el('li', {}, el('a', { className: 'tx', href: EXPLORER + c.closeTx, target: '_blank', rel: 'noopener' },
     closed.length > 1 ? `See closing transaction ${i + 1} on the CKB explorer` : 'See the closing transaction on the CKB explorer'))));
   render();
 }
@@ -392,7 +392,7 @@ type Proof = { payMs?: number; refused?: number; held?: number; dry?: boolean };
 const proofKey = () => `skippa.tour.${session?.id}`;
 const proofs = (): Proof => JSON.parse(sessionStorage.getItem(proofKey()) ?? '{}');
 function proof(add: Proof) { if (session) sessionStorage.setItem(proofKey(), JSON.stringify({ ...proofs(), ...add })); }
-const tx = (hash: string, text: string) => el('a', { href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
+const tx = (hash: string, text: string) => el('a', { className: 'tx', href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
 
 function drawTour() {
   if (!tourBox) return;

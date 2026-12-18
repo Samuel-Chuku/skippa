@@ -11,15 +11,18 @@
 <body>
   <header class="bar">
     <a class="brand" href="/">Skippa</a>
-    <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
+    <nav class="nav" aria-label="Pages"><a href="/try/">Tour</a><a href="/play/" aria-current="page">Play</a><a href="/dev/">Developers</a><a href="/sdk/">SDK</a></nav>
     <p id="tally" class="tally" aria-live="polite">Free to play</p>
   </header>
   <main class="play">
+    <div class="stage">
     <section class="board" aria-label="Game">
       <canvas id="game" aria-label="Breakout game. Move with the mouse, your finger or the arrow keys."></canvas>
       <p id="toast" class="toast" role="status" hidden></p>
       <div id="overlay" class="overlay" role="dialog" aria-modal="false" aria-labelledby="overlay-title" hidden></div>
     </section>
+      <p class="more"><span>Want another game?</span> <a class="nes-btn" href="/games/cube-composer/">Play cube composer, with Skippa</a></p>
+    </div>
     <aside class="side">
       <p id="notice" class="notice" role="status" hidden></p>
       <dl id="hud" class="hud"></dl>
