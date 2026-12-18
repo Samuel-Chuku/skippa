@@ -6,8 +6,8 @@ import { button, copyButton, el, keep, type Child } from './ui.ts';
 
 export type Stage = 'connect' | 'approve' | 'start' | 'coins' | 'channel' | 'ready';
 const STEPS: { stage: Stage; title: string; note: string }[] = [
-  { stage: 'connect', title: 'Connect your wallet', note: 'JoyID, SafePal, MetaMask or another, in a small window.' },
-  { stage: 'approve', title: 'Approve one payment of 205 test CKB', note: 'The only approval. Skips need no more popups.' },
+  { stage: 'connect', title: 'Connect your wallet', note: 'It funds a wallet here that pays each skip.' },
+  { stage: 'approve', title: 'Approve one payment of 205 test CKB', note: 'One approval. No popups after that.' },
   { stage: 'start', title: 'Start the Fiber wallet in this browser', note: 'About 7 MB the first time.' },
   { stage: 'coins', title: 'Your coins arrive', note: 'Usually under a minute.' },
   { stage: 'channel', title: 'Open a channel with the game', note: 'About two minutes on chain, once.' },

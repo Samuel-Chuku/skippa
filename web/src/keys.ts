@@ -40,6 +40,8 @@ const CONNECTED = 'skippa.connected';
 export const connected = {
   get: (): { name: string; address: string } | null => JSON.parse(localStorage.getItem(CONNECTED) ?? 'null'),
   set: (name: string, address: string) => localStorage.setItem(CONNECTED, JSON.stringify({ name, address })),
+  /** Skippa forgets the wallet. The wallet itself may still list this site until you remove it there. */
+  forget: () => { for (const k of [CONNECTED, HOME, 'skippa.wallet-name']) localStorage.removeItem(k); },
 };
 
 /** How far the connect window has got. The play page can't talk to that window directly, so it reads this. */

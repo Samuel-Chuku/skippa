@@ -114,7 +114,7 @@ export async function openMyWallet(panel: HTMLElement, stage: (s: Stage, extra?:
 }
 
 /** Asks where the rest should go, closes the channel and follows it until it is on chain. */
-export function closeMyWallet(panel: HTMLElement, my: MyWallet): Promise<boolean> {
+export function closeMyWallet(panel: HTMLElement, my: MyWallet, onClose: (p: { tx?: string; done?: boolean }) => void = () => {}): Promise<boolean> {
   return new Promise((done) => {
     const field = el('textarea', { rows: 3, ariaLabel: 'Address to send the rest to', placeholder: 'ckt1...', value: home.get() });
     const problem = el('p', { role: 'alert', hidden: true });
@@ -127,6 +127,7 @@ export function closeMyWallet(panel: HTMLElement, my: MyWallet): Promise<boolean
         problem.textContent = why(e); problem.hidden = false; return;
       }
       done(true);
+      onClose({});
       const line = el('p', { role: 'status' }, 'Closing on chain, about a minute');
       const bar = el('progress', { className: 'nes-progress is-success', max: 100, value: 0 });
       const link = el('p', {});
@@ -136,7 +137,8 @@ export function closeMyWallet(panel: HTMLElement, my: MyWallet): Promise<boolean
         const c = await my.wallet.channel().catch(() => null);
         if (c?.closeTx) {
           link.replaceChildren(tx(c.closeTx, 'See the closing transaction on the CKB explorer'));
-          if (await my.wallet.committed(c.closeTx).catch(() => false)) break;
+          onClose({ tx: c.closeTx });
+          if (await my.wallet.committed(c.closeTx).catch(() => false)) { onClose({ tx: c.closeTx, done: true }); break; }
         }
         await sleep(2000);
       }

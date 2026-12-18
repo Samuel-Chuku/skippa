@@ -2,9 +2,9 @@ import './style.css';
 import { createLevelGate, type LevelGate, type PayResult } from 'skippa-sdk';
 import { api, ApiError, EXPLORER, token, type Live, type Session, type Stats } from './api.ts';
 import { createGame } from './game.ts';
-import { funding, markAble } from './keys.ts';
+import { connected, funding, markAble } from './keys.ts';
 import { closeMyWallet, connectButton, openMyWallet, useConnectWindow, type MyWallet } from './mywallet.ts';
-import { createSetup } from './setup.ts';
+import { addressLine, createSetup } from './setup.ts';
 import { qr } from './qr.ts';
 import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
@@ -85,10 +85,31 @@ async function readLive() {
 }
 setInterval(() => void readLive(), 4000);
 
+// The wallet the player connected, with a way to forget it.
+function drawWho() {
+  const who = document.getElementById('who'), c = connected.get();
+  if (!who) return;
+  who.hidden = inTour || !c;
+  if (!c) return;
+  const inUse = !!my && active();
+  who.replaceChildren(addressLine(`Connected ${c.name}`, c.address),
+    button('Disconnect', 'is-small', () => { connected.forget(); render(); }, inUse),
+    ...(inUse ? [el('p', { className: 'fine' }, 'Press Finish first. Your coins go back to this wallet.')] : []));
+}
+
+// Who pays for this session, kept so the panel still says so after the channel closes.
+const payerKey = () => `skippa.payer.${session?.id}`;
+const PAYERS = { browser: 'Browser wallet, yours', node: 'Your Fiber node', demo: 'Demo wallet, lent by us' };
+const payer = (): keyof typeof PAYERS => (sessionStorage.getItem(payerKey()) as keyof typeof PAYERS | null)
+  ?? (my || (session?.own && localStorage.getItem(BROWSER) === session.id) ? 'browser' : session?.own ? 'node' : 'demo');
+let feedOpen = true;
+let closing: { began: number; tx?: string; done?: boolean } | null = null; // the closing transaction, as it goes
+
 function drawMeter() {
   const s = session;
   if (!s || !(s.channels || s.own) || pasted()) { meter.hidden = true; return; }
-  let balance: number, capacity: number, source: string;
+  const open = active();
+  let balance = 0, capacity = 1, source: string;
   if (my) {
     balance = my.channel.spendable; capacity = Math.max(balance, Number(meter.dataset.top ?? 0)); meter.dataset.top = String(capacity);
     source = 'Read from the Fiber wallet in this browser.';
@@ -98,21 +119,28 @@ function drawMeter() {
     balance = c?.balance ?? s.balance ?? 0; capacity = c?.capacity ?? Math.max(balance, 1);
     source = c?.balance != null ? `Read from the Fiber node ${ago < 3 ? 'just now' : `${ago} s ago`}${liveFailed ? '. Trying again' : ''}.` : 'From our payment records. The node did not answer just now.';
   }
-  if (!active()) { balance = 0; source = s.status === 'closed' ? 'The channel is closed.' : 'The channel is closing.'; }
+  if (!open) source = s.status === 'closed' || closing?.done ? 'Closed. The rest went back.' : 'Closing on chain.';
   const l = limitAmount(), spent = s.spent ?? 0;
-  const pick = el('select', { ariaLabel: 'Stop paying after', disabled: !active() || !!busy, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; void setLimit(v === 'none' ? null : Number(v)); } },
+  const pick = el('select', { ariaLabel: 'Stop paying after', disabled: !!busy, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; void setLimit(v === 'none' ? null : Number(v)); } },
     ...LIMITS.map((c) => el('option', { value: String(c), selected: c === limitCents }, `${c}¢`)), el('option', { value: 'none', selected: limitCents === null }, 'No limit'));
-  const payer = my || (s.own && localStorage.getItem(BROWSER) === s.id) ? 'Browser wallet, yours' : 'Demo wallet, lent by us';
-  const feed = events().map((e) => el('li', { className: `ev ev-${e.kind}` },
-    el('span', { className: 'ev-amount' }, e.amount ? `${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}` : '·'),
-    el('span', {}, e.text, e.hash ? ' ' : '', e.hash ? proofLink(e.hash, 'Proof') : null, e.tx ? ' ' : '', e.tx ? el('a', { className: 'tx', href: EXPLORER + e.tx, target: '_blank', rel: 'noopener' }, 'Transaction') : null)));
+  const link = (hash: string, text: string) => el('a', { className: 'tx', href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, text);
+  const rows = events().map((e) => el('li', { className: `ev ev-${e.kind}` },
+    el('span', { className: 'ev-amount' }, e.amount ? `${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}` : e.kind === 'overcharge' ? '±0¢' : '·'),
+    el('span', {}, e.text, e.hash ? ' ' : '', e.hash ? proofLink(e.hash, 'Proof') : null, e.tx ? ' ' : '', e.tx ? link(e.tx, 'Transaction') : null)));
+  // The close, live, at the top of the list until it is on chain.
+  if (closing && !closing.done) rows.unshift(el('li', { className: 'ev ev-closing' }, el('span', { className: 'ev-amount' }, '…'),
+    el('span', {}, `Closing on chain, ${Math.round((Date.now() - closing.began) / 1000)} s`, closing.tx ? ' ' : '', closing.tx ? link(closing.tx, 'Transaction') : null)));
+  const list = el('details', { className: 'feed-box', open: feedOpen, ontoggle: (e: Event) => { feedOpen = (e.target as HTMLDetailsElement).open; } },
+    el('summary', {}, el('span', { className: 'tag' }, 'Transactions'), el('span', { className: 'count' }, String(rows.length))),
+    el('ol', { className: 'feed', ariaLabel: 'Transactions, newest first' }, ...rows));
   meter.replaceChildren(...keep([
-    el('div', { className: 'meter-head' }, el('div', {}, el('h2', {}, 'In your channel'), el('p', { className: 'fine' }, `Paying with: ${payer}`)), el('p', { className: 'meter-big' }, money(balance), quote ? el('small', {}, ckb(balance)) : null)),
-    el('progress', { className: 'nes-progress is-primary', max: capacity, value: balance, ariaLabel: 'Channel balance' }),
+    el('div', { className: 'meter-head' }, el('div', {}, el('h2', {}, 'In your channel'), el('p', { className: 'fine' }, `Paying with: ${PAYERS[payer()]}`)),
+      el('p', { className: 'meter-big' }, open ? money(balance) : s.status === 'closed' || closing?.done ? 'Closed' : 'Closing', open && quote ? el('small', {}, ckb(balance)) : null)),
+    open ? el('progress', { className: 'nes-progress is-primary', max: capacity, value: balance, ariaLabel: 'Channel balance' }) : null,
     el('p', { className: 'fine' }, source),
-    el('label', { className: 'limit' }, el('span', {}, 'Stop paying after'), pick,
-      el('small', {}, l === null ? `${money(spent)} spent, no limit` : `${money(spent)} of ${limitText()} spent`)),
-    feed.length ? el('ol', { className: 'feed', ariaLabel: 'What moved, newest first' }, ...feed) : null,
+    open ? el('label', { className: 'limit' }, el('span', {}, 'Stop paying after'), pick,
+      el('small', {}, l === null ? `${money(spent)} spent, no limit` : `${money(spent)} of ${limitText()} spent`)) : null,
+    rows.length ? list : null,
   ]));
   meter.hidden = false;
 }
@@ -145,7 +173,6 @@ function render() {
     ...(s?.channels || s?.own ? [
       spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
       ...(pasted() ? [cell('Paying with', 'Your Fiber node', 'Invoice by invoice')] : []), // otherwise the channel panel says it
-      ...(s.status === 'active' || s.own ? [] : [cell('Balance', 'Returned')]),
     ] : []),
   );
   const last = s?.lastPayment;
@@ -161,7 +188,7 @@ function render() {
     else list.push(connectButton('', !!busy));
   }
   if ((!s || s.status === 'closed') && ownWallet) list.push(button('Use my own Fiber wallet', '', () => void getWallet(true), !!busy));
-  if (own()) list.push(button('Finish', '', stop, !!busy));
+  if (own()) list.push(button('Finish', '', stop, !!busy), ...(my ? [el('p', { className: 'fine note-line' }, 'Finish sends the rest back to your wallet. About a minute.')] : []));
   else if (active()) {
     if (!s!.toppedUp) list.push(...topUpButtons(!canPay()));
     list.push(button('Let the game overcharge me', '', overcharge, !!busy));
@@ -173,6 +200,7 @@ function render() {
     ...(pasted() ? [] : [button(rushLeft ? 'Skipping levels' : 'Skip the next 5 levels', '', () => { auto.checked = true; rush(5); }, !!rushLeft || !!busy)]),
     playForMe()));
   actions.replaceChildren(...(inTour ? [] : list));
+  drawWho();
   drawTour();
   drawMeter();
   refreshAd();
@@ -292,6 +320,7 @@ function ready() {
   if (my) { localStorage.setItem(BROWSER, session!.id); say(`Your wallet is ready with ${ckb(balance())} to spend. Skipping an ad costs ${ckb(session!.price)}.`); }
   else if (own()) say(`At each level you'll get an invoice for ${ckb(session!.price)}. Pay it from any Fiber testnet wallet that can reach the public network, or watch the ad.`);
   else say(`Your demo wallet is ready with ${ckb(session!.balance!)} of test coins. Skipping an ad costs ${ckb(session!.price)}${quote ? `, about ${cents(session!.price)} at today's CKB price` : ''}.`);
+  sessionStorage.setItem(payerKey(), my ? 'browser' : own() ? 'node' : 'demo');
   makeGate();
   if (!events().length) log({ kind: 'open', text: my ? 'Your channel is open' : own() ? 'Paying from your own Fiber wallet' : 'Demo wallet ready', amount: own() && !my ? undefined : balance(), tx: session!.channels?.[0]?.openTx });
   void applyLimit().then(() => { render(); void readLive(); });
@@ -463,11 +492,17 @@ async function stop() {
   const mine = own(), browser = my;
   if (browser) {
     browser.channel = (await browser.wallet.channel().catch(() => null)) ?? browser.channel;
-    if (!(await closeMyWallet(panel, browser))) return;
+    const ticking = setInterval(drawMeter, 1000);
+    const closed = await closeMyWallet(panel, browser, (p) => {
+      closing = { began: closing?.began ?? Date.now(), ...p };
+      if (p.done) { clearInterval(ticking); log({ kind: 'stop', text: 'Closed on chain', tx: p.tx }); closing = null; }
+      drawMeter();
+    });
+    if (!closed) { clearInterval(ticking); closing = null; drawMeter(); return; }
     localStorage.removeItem(BROWSER);
   }
   busy = 'stop'; render();
-  try { session = await api.close(); say(''); if (!mine) log({ kind: 'stop', text: `Stopped. ${ckb(session.returned ?? 0)} goes back`, amount: undefined }); } catch { say('Stop did not go through. Please try again.'); }
+  try { session = await api.close(); say(''); if (!mine && !browser) closing = { began: Date.now() }; if (!mine) log({ kind: 'stop', text: `Stopped. ${ckb(session.returned ?? 0)} goes back`, amount: undefined }); } catch { say('Stop did not go through. Please try again.'); }
   busy = ''; render();
   if (!active()) walletGone();
   if (browser) { if (!active()) my = null; render(); return; }
@@ -495,6 +530,7 @@ async function watchClose(began = Date.now()) {
     const s = Math.max(0, Math.round((Date.now() - began) / 1000));
     bar.value = 95 * (1 - Math.exp(-s / 35)); // an estimate: the chain decides when it is done
     clock.textContent = `${s} s so far`;
+    drawMeter();
     if (poll++ % 3 === 0) await sync().catch(() => {});
     await sleep(1000);
   }
@@ -502,6 +538,7 @@ async function watchClose(began = Date.now()) {
   line.textContent = 'Closed on chain';
   const last = session?.channels?.filter((c) => c.closeTx).at(-1);
   if (last && !events().some((e) => e.tx === last.closeTx)) log({ kind: 'stop', text: 'Closed on chain', tx: last.closeTx! });
+  closing = null;
   clock.remove();
   const closed = session?.channels?.filter((c) => c.closeTx) ?? [];
   links.replaceChildren(...closed.map((c, i) => el('li', {}, el('a', { className: 'tx', href: EXPLORER + c.closeTx, target: '_blank', rel: 'noopener' },

@@ -75,7 +75,7 @@ canvas { display: block; width: 100%; image-rendering: pixelated; touch-action: 
 .nav a { padding: .375rem .75rem; border: 3px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 700; text-decoration: none; box-shadow: 3px 3px 0 var(--line); }
 .nav a:hover { background: var(--accent); color: var(--bg); }
 .nav a[aria-current=page] { background: var(--accent); color: var(--bg); }
-a.tx::after { content: "\2197\FE0E"; display: inline-block; margin-left: .25em; font-weight: 700; }
+a.tx::after { content: ""; display: inline-block; width: .7em; height: .7em; margin-left: .3em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E") center / contain no-repeat; }
 .tour { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: .5rem 1.5rem; flex-wrap: wrap; background: var(--panel); border: 3px solid var(--line); padding: .75rem 1rem; min-height: 6.5rem; }
 .tour h1 { font-size: 1rem; }
 .tour .actions { align-items: center; gap: .5rem; }
@@ -195,9 +195,6 @@ body[data-tour] .panel { order: -1; }
 .ev-skip .ev-amount { color: light-dark(#a3361f, #f08a6c); }
 .ev-open .ev-amount, .ev-topup .ev-amount { color: var(--accent); }
 .ev-overcharge { font-weight: 600; }
-.ev-overcharge .ev-amount::before { content: "✋"; }
-.ev-overcharge .ev-amount { font-size: 0; }
-.ev-overcharge .ev-amount::before { font-size: .875rem; }
 
 /* ---------- wallets and the address panel ---------- */
 .wallets { display: grid; gap: .5rem; }
@@ -237,3 +234,20 @@ body[data-tour] .panel { order: -1; }
 .wallet-card { display: grid; gap: .375rem; padding: .5rem 0; border-block: 2px dashed var(--line); }
 body.in-window .bar, body.in-window .doc > h1, body.in-window .doc > p { display: none; }
 body.in-window .doc { padding-top: 1rem; }
+
+/* ---------- connected wallet, transactions ---------- */
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .5rem .75rem; background: var(--panel); border: 3px solid var(--line); font-size: .9375rem; }
+.who .addr-line { margin: 0; flex: 1 1 auto; }
+.who .nes-btn { margin: 0; }
+.who > .fine { flex-basis: 100%; }
+.nes-btn.is-small { padding: 0 .5rem; font-size: .8125rem; min-height: 0; }
+.feed-box { border-top: 2px dashed var(--line); padding-top: .375rem; }
+.feed-box > summary { display: flex; align-items: center; gap: .5rem; min-height: 36px; cursor: pointer; list-style: none; font-weight: 700; }
+.feed-box > summary::-webkit-details-marker { display: none; }
+.feed-box > summary::after { content: ""; margin-left: auto; width: .5rem; height: .5rem; border-right: 3px solid currentColor; border-bottom: 3px solid currentColor; rotate: -45deg; transition: rotate .15s; }
+.feed-box[open] > summary::after { rotate: 45deg; }
+.feed-box .tag { font: .625rem/1 'Press Start 2P', monospace; padding: .375rem .5rem; background: var(--accent); color: var(--bg); }
+.feed-box .count { font-size: .8125rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.feed-box .feed { border-top: 0; }
+.ev-closing { color: var(--accent); font-weight: 600; }
+.note-line { flex-basis: 100%; }

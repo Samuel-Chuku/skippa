@@ -33,6 +33,7 @@ button.main { background: #0b6e6c; color: #fff; border-color: #0b6e6c; }
 label { display: flex; gap: .5rem; align-items: center; min-height: 44px; } input { width: 1.25rem; height: 1.25rem; }
 .fine { font-size: .875rem; } .ad { display: grid; gap: .5rem; place-items: center; text-align: center; padding: 1.25rem; border: 3px dashed currentColor; } .ad b { font-size: 2.5rem; line-height: 1; }
 .note { position: fixed; padding: .25rem .25rem .25rem .75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .75rem; font-size: .875rem; z-index: 2147483000; }
+.note a::after { content: ""; display: inline-block; width: .7em; height: .7em; margin-left: .3em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E") center / contain no-repeat; }
 .note a, .note button { color: inherit; min-height: 44px; display: inline-flex; align-items: center; } .note button { border: 0; font-size: .875rem; text-decoration: underline; }
 .note[hidden] { display: none; }`;
 
@@ -136,7 +137,7 @@ export function levelGate(o: OverlayOptions) {
 
   function paid(ms: number) {
     const { note } = ui();
-    const proof = node('a', { target: '_blank', rel: 'noopener' }, 'See proof ↗');
+    const proof = node('a', { target: '_blank', rel: 'noopener' }, 'See proof');
     if (hash && o.receipts) proof.href = `${o.receipts}?h=${hash}`;
     note.replaceChildren(`Ad skipped, ${(link!.price / 1e8).toFixed(2)} CKB paid in ${(ms / 1000).toFixed(1)} s`,
       ...(proof.href ? [proof] : []),
