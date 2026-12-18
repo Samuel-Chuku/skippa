@@ -21,6 +21,10 @@ It runs on CKB testnet with test coins. Nothing costs you money.
 - No wallet? Choose **Send coins by hand instead** and fund it from any CKB wallet or the faucet.
 - **Use my own Fiber wallet** shows an invoice at each level, to pay from a wallet you already have.
 
+## A demo page, not how a game would look
+
+The tour and play pages show everything at once on purpose: the channel balance, every payment, the overcharge test and the steps, so judges can see the money move. In a real game none of that sits next to the game. The player sees one button at the end of a level, "Skip for ½¢", and a small notice when the payment went through, with a link to its proof. The balance, the history and the spending limit would live on a separate wallet page the player opens when they want, so nothing gets in the way of playing. cube composer shows what that looks like in someone else's game.
+
 ## What is real and what is mocked
 
 | Part | Status |

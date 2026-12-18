@@ -3,7 +3,8 @@ import { createLevelGate, type LevelGate, type PayResult } from 'skippa-sdk';
 import { api, ApiError, EXPLORER, token, type Live, type Session, type Stats } from './api.ts';
 import { createGame } from './game.ts';
 import { funding, markAble } from './keys.ts';
-import { closeMyWallet, connectButton, openMyWallet, type MyWallet } from './mywallet.ts';
+import { closeMyWallet, connectButton, openMyWallet, useConnectWindow, type MyWallet } from './mywallet.ts';
+import { createSetup } from './setup.ts';
 import { qr } from './qr.ts';
 import { button, ckb, copyButton, el, keep, sleep, type Child } from './ui.ts';
 import { canRun, hasWallet } from './wallet.ts';
@@ -101,11 +102,12 @@ function drawMeter() {
   const l = limitAmount(), spent = s.spent ?? 0;
   const pick = el('select', { ariaLabel: 'Stop paying after', disabled: !active() || !!busy, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; void setLimit(v === 'none' ? null : Number(v)); } },
     ...LIMITS.map((c) => el('option', { value: String(c), selected: c === limitCents }, `${c}¢`)), el('option', { value: 'none', selected: limitCents === null }, 'No limit'));
-  const feed = events().slice(0, 6).map((e) => el('li', { className: `ev ev-${e.kind}` },
+  const payer = my || (s.own && localStorage.getItem(BROWSER) === s.id) ? 'Browser wallet, yours' : 'Demo wallet, lent by us';
+  const feed = events().map((e) => el('li', { className: `ev ev-${e.kind}` },
     el('span', { className: 'ev-amount' }, e.amount ? `${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}` : '·'),
     el('span', {}, e.text, e.hash ? ' ' : '', e.hash ? proofLink(e.hash, 'Proof') : null, e.tx ? ' ' : '', e.tx ? el('a', { className: 'tx', href: EXPLORER + e.tx, target: '_blank', rel: 'noopener' }, 'Transaction') : null)));
   meter.replaceChildren(...keep([
-    el('div', { className: 'meter-head' }, el('h2', {}, 'In your channel'), el('p', { className: 'meter-big' }, money(balance), quote ? el('small', {}, ckb(balance)) : null)),
+    el('div', { className: 'meter-head' }, el('div', {}, el('h2', {}, 'In your channel'), el('p', { className: 'fine' }, `Paying with: ${payer}`)), el('p', { className: 'meter-big' }, money(balance), quote ? el('small', {}, ckb(balance)) : null)),
     el('progress', { className: 'nes-progress is-primary', max: capacity, value: balance, ariaLabel: 'Channel balance' }),
     el('p', { className: 'fine' }, source),
     el('label', { className: 'limit' }, el('span', {}, 'Stop paying after'), pick,
@@ -142,7 +144,7 @@ function render() {
     cell('Ads seen', ads ? String(ads) : 'None yet'),
     ...(s?.channels || s?.own ? [
       spent ? cell('Spent', money(spent), quote && ckb(spent)) : cell('Spent', 'Nothing yet'),
-      s.own ? (my || localStorage.getItem(BROWSER) === s.id ? cell('Paying with', 'Browser wallet', 'Yours, in this browser') : cell('Paying with', 'Your Fiber node', 'Invoice by invoice')) : cell('Paying with', 'Demo wallet', 'Lent by us'),
+      ...(pasted() ? [cell('Paying with', 'Your Fiber node', 'Invoice by invoice')] : []), // otherwise the channel panel says it
       ...(s.status === 'active' || s.own ? [] : [cell('Balance', 'Returned')]),
     ] : []),
   );
@@ -248,9 +250,12 @@ async function payFromBrowser(n: number, invoice: string, wanted: () => boolean)
 }
 
 async function getMine() {
+  if (busy === 'mine') return;
   busy = 'mine'; say(''); render();
-  my ??= await openMyWallet(panel);
+  setup.show();
+  my ??= await openMyWallet(panel, setup.at);
   busy = '';
+  if (!my && panel.hidden) setup.close(); // the player chose Not now
   if (my) await getWallet(true); else render();
   if (my && !active()) { await my.wallet.stop(); my = null; render(); }
 }
@@ -556,6 +561,8 @@ function drawTour() {
 // ---------- start ----------
 auto.addEventListener('change', render);
 const game = createGame($<HTMLCanvasElement>('game'), (n) => void cleared(n));
+const setup = createSetup({ panel, pause: (on) => game.pause(on), startWallet: () => void getMine() });
+if (!inTour) useConnectWindow(() => setup.connect());
 if (import.meta.env.DEV) Object.assign(window, { skippaGame: game });
 
 async function boot() {

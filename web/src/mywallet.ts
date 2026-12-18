@@ -1,7 +1,8 @@
 // The screens for a wallet that lives in this browser: fund it, open the channel, close it again.
 import { EXPLORER } from './api.ts';
 import { fromAddress, txStatus } from './ckb.ts';
-import { funding, home } from './keys.ts';
+import { connected, funding, home } from './keys.ts';
+import { addressLine, type Stage } from './setup.ts';
 import { qr } from './qr.ts';
 import { ckb, copyButton, el, keep, sleep, button, type Child } from './ui.ts';
 import { NEEDED, startWallet, WalletError, type ChannelView, type Wallet } from './wallet.ts';
@@ -19,17 +20,28 @@ function backup(wallet: Wallet) {
     copyButton('Copy secret key', '', () => wallet.secretKey(), () => { field.value = wallet.secretKey(); field.hidden = false; field.select(); }), field);
 }
 
-/** Leaves for a page without isolation, because wallet popups cannot talk to an isolated one. */
-export const connectButton = (kind: string, disabled = false) => button('Connect wallet', kind, () => { location.href = `/connect/${location.search.includes('test') ? '?test' : ''}`; }, disabled);
+/** Wallet popups cannot talk to an isolated page, so the play page connects in a small window. Elsewhere it leaves for the connect page. */
+let connectHere: (() => void) | null = null;
+export const useConnectWindow = (fn: () => void) => { connectHere = fn; };
+export const connectButton = (kind: string, disabled = false) => button('Connect wallet', kind, () => {
+  if (connectHere) connectHere(); else location.href = `/connect/${location.search.includes('test') ? '?test' : ''}`;
+}, disabled);
+
+/** Both wallets, so the player can see and copy their addresses. */
+export const walletCard = (wallet: Wallet) => {
+  const c = connected.get();
+  return el('div', { className: 'wallet-card' }, ...keep([c && addressLine(`Connected ${c.name}`, c.address), addressLine('Wallet in this browser', wallet.address)]));
+};
 
 /** Runs until the channel is ready. Resolves null when the player gives up or it cannot work. */
-export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null> {
+export async function openMyWallet(panel: HTMLElement, stage: (s: Stage, extra?: { note?: string; openTx?: string; byHand?: boolean }) => void = () => {}): Promise<MyWallet | null> {
   let gaveUp = false, leave = () => {};
   const left = new Promise<void>((r) => { leave = () => { gaveUp = true; r(); }; });
   const show = (title: string, ...kids: Child[]) => { panel.replaceChildren(el('h2', {}, title), ...keep(kids)); panel.hidden = false; };
   const pause = (ms: number) => Promise.race([sleep(ms), left]);
   const cancel = () => button('Not now', '', leave);
 
+  stage('start');
   show('Your own wallet', el('p', { role: 'status' }, 'Starting a Fiber wallet inside this browser. The first time downloads about 7 MB.'));
   panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   let wallet: Wallet;
@@ -41,6 +53,7 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
       let balance = await wallet.balance().catch(() => 0);
       const coming = funding.get();
       if (balance < NEEDED && coming) {
+        stage('coins');
         show('Your coins are on the way', el('p', { role: 'status' }, 'You approved the payment. It usually takes under a minute to arrive. You can keep playing.'), el('p', {}, tx(coming.hash, 'See your payment')), cancel());
         while (balance < NEEDED && Date.now() - coming.at < 15 * 60_000) {
           await pause(3000);
@@ -53,6 +66,7 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
       if (balance < NEEDED) {
         const field = el('textarea', { readOnly: true, value: wallet.address, rows: 4, ariaLabel: 'Your CKB testnet address' });
         const line = el('p', { role: 'status' }, 'Waiting for your test CKB');
+        stage('coins', { note: 'Connect a wallet, or send the coins by hand.', byHand: !coming });
         show('Add test coins', connectButton('is-primary'), el('p', {}, `Or send at least ${Math.ceil(NEEDED / 1e8)} CKB on testnet to this address, from any CKB wallet or the free faucet.`),
           el('div', { className: 'addr' }, qr(wallet.address, 'Address'), el('div', {}, field, copyButton('Copy address', '', () => wallet.address, () => field.select()))),
           el('a', { href: FAUCET, target: '_blank', rel: 'noopener' }, 'Get free test CKB from the faucet'),
@@ -65,6 +79,7 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
         }
       }
       const before = channel?.id;
+      stage('channel');
       show('Opening your channel', el('p', { role: 'status' }, 'Connecting to the game'));
       await wallet.open(balance);
       for (let i = 0; i < 60 && (channel = await wallet.channel())?.id === before; i++) await sleep(500);
@@ -79,7 +94,7 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
     while (channel?.state !== 'ready') {
       const s = (Date.now() - began) / 1000;
       bar.value = 95 * (1 - Math.exp(-s / 60)); // an estimate: the chain decides when it is done
-      if (channel?.openTx) link.replaceChildren(tx(channel.openTx, 'See the opening transaction'));
+      if (channel?.openTx) { link.replaceChildren(tx(channel.openTx, 'See the opening transaction')); stage('channel', { openTx: channel.openTx }); }
       if (s > 60 && !channel?.openTx) throw new WalletError('The game did not accept a channel just now. Your coins are still in your wallet. Please try again later.');
       if (s > 600) throw new WalletError('The channel is taking unusually long. Your wallet is saved, so reload this page later to carry on.');
       await sleep(1500);
@@ -87,7 +102,8 @@ export async function openMyWallet(panel: HTMLElement): Promise<MyWallet | null>
     }
     await wallet.connect();
     panel.replaceChildren(el('h2', {}, 'Your own wallet'), el('p', {}, 'Running in this browser. Only you hold its keys, and it pays the game directly.'),
-      ...keep([channel.openTx && el('p', {}, tx(channel.openTx, 'See the opening transaction'))]), backup(wallet));
+      walletCard(wallet), ...keep([channel.openTx && el('p', {}, tx(channel.openTx, 'See the opening transaction'))]), backup(wallet));
+    stage('ready', channel.openTx ? { openTx: channel.openTx } : {});
     panel.hidden = false;
     return { wallet, channel };
   } catch (e) {

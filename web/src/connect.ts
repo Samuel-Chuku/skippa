@@ -8,12 +8,20 @@ import { UniSat } from '@ckb-ccc/uni-sat';
 import { UtxoGlobal } from '@ckb-ccc/utxo-global';
 import { api, EXPLORER } from './api.ts';
 import { CKB_RPC, fromAddress } from './ckb.ts';
-import { CKB, funding, home, isAble, NEEDED, savedKeys, SPENDABLE } from './keys.ts';
+import { CKB, connected, connectState, funding, home, isAble, NEEDED, savedKeys, SPENDABLE } from './keys.ts';
 import { button, ckb, copyButton, el, keep, type Child } from './ui.ts';
 
 const FAUCET = 'https://faucet.nervos.org/';
 const box = document.getElementById('step')!;
 const test = location.search.includes('test');
+// Opened as a small window by the game, which shows the steps and carries on once this is done.
+const inWindow = location.search.includes('window');
+let sent = false;
+if (inWindow) {
+  document.body.classList.add('in-window');
+  connectState.set({ stage: 'open' });
+  addEventListener('pagehide', () => { if (!sent) connectState.set({ stage: 'closed' }); });
+}
 const game = (how = '') => `/play/${[test && 'test', how].filter(Boolean).join('&').replace(/^(?=.)/, '?')}`;
 const client = new ccc.ClientPublicTestnet({ url: CKB_RPC });
 
@@ -30,7 +38,9 @@ const CHOSEN = 'skippa.wallet-name';
 let signer: ccc.Signer = wallets[0].signer, walletName = 'JoyID';
 
 const show = (title: string, ...kids: Child[]) => box.replaceChildren(el('h2', {}, title), ...keep(kids));
-const byHand = () => el('a', { href: game('mine') }, 'Send coins by hand instead');
+const byHand = () => inWindow
+  ? button('Send coins by hand instead', '', () => { sent = true; connectState.set({ stage: 'byhand' }); window.close(); })
+  : el('a', { href: game('mine') }, 'Send coins by hand instead');
 const closedPopup = (e: unknown) => /popup|cancel|reject|denied|closed/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
 
 function start(problem = '') {
@@ -42,6 +52,8 @@ function start(problem = '') {
       signer = w.signer; walletName = w.name;
       try { await signer.connect(); } catch (e) { start(closedPopup(e) ? `${w.name} was closed before it connected.` : `${w.name} could not connect. Please try again.`); return; }
       localStorage.setItem(CHOSEN, w.name);
+      const address = await signer.getRecommendedAddress().catch(() => '');
+      if (address) connectState.set({ stage: 'connected', name: w.name, address });
       await review();
     });
     if (w.icon) go.prepend(el('img', { src: w.icon, alt: '', width: 24, height: 24 }));
@@ -104,11 +116,19 @@ async function review(problem = '') {
         return;
       }
     }
-    funding.set(hash); home.set(from);
+    funding.set(hash); home.set(from); connected.set(walletName, from);
+    sent = true;
+    if (inWindow) {
+      connectState.set({ stage: 'sent', name: walletName, address: from, hash });
+      show('Approved', el('p', { role: 'status' }, 'Your coins are on their way. The game carries on from here, so this window closes by itself.'), el('a', { className: 'tx', href: EXPLORER + hash, target: '_blank', rel: 'noopener' }, 'See your payment'));
+      setTimeout(() => window.close(), 1500);
+      return;
+    }
     show('On its way', el('p', { role: 'status' }, 'Taking you back to the game'), el('a', { href: EXPLORER + hash }, 'See your payment'));
     location.href = game();
   });
-  show('Approve once', el('p', {}, `Connected: ${from.slice(0, 8)}…${from.slice(-6)}, with ${ckb(balance)}`),
+  show('Approve once', el('p', {}, `Connected ${walletName}: `, el('code', { className: 'addr-short' }, `${from.slice(0, 10)}…${from.slice(-6)}`), `, holding ${ckb(balance)}`),
+    copyButton('Copy address', '', () => from, () => {}),
     el('ul', {}, el('li', {}, `${SPENDABLE / CKB} CKB to spend${skips ? `, about ${skips} skips` : ''}`), el('li', {}, '100 CKB deposit, locked while you play'), el('li', {}, '64 CKB of change, kept for fees')),
     el('p', {}, 'Press Finish in the game and everything you did not spend goes back to this wallet, minus small network fees.'),
     alert, go, change());

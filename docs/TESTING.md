@@ -37,9 +37,9 @@ docker run --rm --shm-size 1g -v "$PWD":/app -w /app node:24-alpine \
 | `first-screen-desktop`, `first-screen-phone` | After 10 s, no main page shows a loading text, a dash, a zero or an error, or scrolls sideways, and the main button is on the first screen |
 | `tour-desktop`, `tour-phone` | All seven steps work: demo wallet, skip, auto-skip, the ad returning when the balance runs out, top-up, three overcharges refused, and Stop with a closing transaction on chain |
 | `cube-desktop`, `cube-phone` | In cube composer the level waits for the player's choice, the ad and the skip both work, a reload can't reuse an old payment, and the proof page confirms the payment |
-| `joyid` | The real JoyID popup opens, and closing it is handled |
+| `joyid` | Connect wallet opens the wallet window and shows the steps on the game page, the real JoyID popup opens from that window, and closing it is handled |
 | `wallet` | A Fiber node in the browser opens a channel, pays for two skips and closes on chain |
-| `connect` | One approval funds the browser wallet, even if the network drops while sending and the page is reloaded. Everything unspent returns |
+| `connect` | Through the wallet window, with the steps and the connected address shown on the game page, one approval funds the browser wallet, even if the network drops while sending and the page is reloaded. Everything unspent returns |
 
 The unit tests cover the money rules: one payment per level, no replay across levels or sessions, the wrong price, the session cap, the player's own limit (which a game can't lift), the channel balance read from the node, a payment whose outcome is unknown, restarts, the queue, the limits on public endpoints, and the SDK's 12 second limit.
 

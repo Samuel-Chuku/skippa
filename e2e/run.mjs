@@ -95,13 +95,17 @@ async function cube(b) {
 async function joyid(b) {
   await b.go(`${site}/play/?test`);
   assert.equal(await b.js('crossOriginIsolated'), true, 'the play page is not isolated, so the browser wallet cannot run');
-  await b.press('Connect wallet'); await b.until('#step', /Connect JoyID/, 10_000);
-  await b.click(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect JoyID')`);
+  await b.click(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect wallet')`);
+  await b.until('.setup', /Connect your wallet/, 5000); // the steps stay on the game page
+  const w = await b.window(/\/connect\/\?window/);
+  await w.until('#step', /Connect JoyID/, 10_000);
+  await w.click(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect JoyID')`);
   let popup;
   for (let i = 0; i < 40 && !popup; i++) { await sleep(500); popup = (await b.send('Target.getTargets')).result.targetInfos.find((t) => t.type === 'page' && t.url.startsWith('https://testnet.joyid.dev/')); }
   assert.ok(popup, 'the JoyID popup did not open');
   await b.send('Target.closeTarget', { targetId: popup.targetId });
-  await b.until('#step', /closed before it connected/, 8000);
+  await w.until('#step', /closed before it connected/, 8000);
+  await w.quit();
 }
 
 const KEY = process.env.TEST_WALLET;
@@ -134,21 +138,29 @@ async function wallet(b) {
   await b.go(`${site}/dev/`); await b.js(`localStorage.setItem('skippa.wallet', ${JSON.stringify(JSON.stringify(w.keys))})`);
   await b.go(`${site}/play/?test`);
   const t = performance.now(); await b.press('Open my browser wallet');
-  await b.until('#notice', /Your wallet is ready/, 400_000); note('wallet and channel ready, s', seconds(t));
+  await b.until('.setup', /Your wallet is ready/, 400_000); note('wallet and channel ready, s', seconds(t));
+  await b.press('Start skipping'); await b.until('#notice', /Your wallet is ready/, 5000);
   await playAndFinish(b); quiet(b);
 }
 /** The whole Connect wallet path, with a stand-in that signs instead of JoyID. Needs the build from e2e/stand-in. */
 async function connect(b) {
   const w = await testWallet();
-  await b.go(`${site}/connect/?test`); await b.until('#step', /Start from the game/, 8000);
+  await b.go(`${site}/play/?test`);
   await b.js(`localStorage.setItem('stand-in.key', ${JSON.stringify(`0x${w.keys.ckb}`)})`);
-  await b.go(`${site}/play/?test`); await b.press('Connect wallet'); await b.until('#step', /Connect JoyID/, 10_000);
-  await b.press('Connect JoyID'); await b.until('#step', /Approve once/, 40_000);
-  assert.equal(await b.js(`localStorage.getItem('stand-in.on')`), '1', 'this site uses the real JoyID, not the stand-in');
-  await b.offline(true); await b.press('Approve 205'); await b.until('#step', /Send again/, 90_000); await b.offline(false);
-  const t = performance.now(); await b.press('Send again'); await b.until('#panel', /./, 60_000);
+  await b.click(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Connect wallet')`);
+  const win = await b.window(/\/connect\/\?window/);
+  await win.until('#step', /Connect JoyID/, 10_000);
+  await win.press('Connect JoyID'); await win.until('#step', /Approve once/, 40_000);
+  const steps = await b.until('.setup', /Approve the payment/, 10_000);
+  assert.match(steps, /JoyID:.*ckt1.*Copy/, `the game page did not show the connected wallet: ${steps}`);
+  assert.equal(await win.js(`localStorage.getItem('stand-in.on')`), '1', 'this site uses the real JoyID, not the stand-in');
+  await win.offline(true); await win.press('Approve 205'); await win.until('#step', /Send again/, 90_000); await win.offline(false);
+  const t = performance.now(); await win.press('Send again');
+  await b.until('.setup', /Your payment/, 30_000); await win.quit(); // the window closes itself
   await b.go(`${site}/play/?test`); // a reload while the coins are on their way must not lose them
-  await b.until('#notice', /Your wallet is ready/, 400_000); note('from approval to ready, s', seconds(t));
+  await b.until('.setup', /Your wallet is ready/, 400_000); note('from approval to ready, s', seconds(t));
+  assert.match(await b.text('.setup'), /Wallet in this browser/);
+  await b.press('Start skipping'); await b.until('#notice', /Your wallet is ready/, 5000);
   await playAndFinish(b);
   assert.match(await b.text('#panel'), /change left in this browser was sent there too/);
   for (let i = 0; i < 40; i++) {

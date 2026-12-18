@@ -34,3 +34,18 @@ export const home = { get: () => localStorage.getItem(HOME) ?? '', set: (address
 /** Only the play page can tell whether this browser can run the wallet. Nobody should fund one that can't start. */
 export const markAble = () => localStorage.setItem(ABLE, '1');
 export const isAble = () => localStorage.getItem(ABLE) !== null;
+
+/** The wallet the player connected, to show and copy its address. */
+const CONNECTED = 'skippa.connected';
+export const connected = {
+  get: (): { name: string; address: string } | null => JSON.parse(localStorage.getItem(CONNECTED) ?? 'null'),
+  set: (name: string, address: string) => localStorage.setItem(CONNECTED, JSON.stringify({ name, address })),
+};
+
+/** How far the connect window has got. The play page can't talk to that window directly, so it reads this. */
+export const CONNECT_STATE = 'skippa.connect-state';
+export type ConnectState = { stage: 'open' | 'connected' | 'sent' | 'byhand' | 'closed'; name?: string; address?: string; hash?: string; at: number };
+export const connectState = {
+  get: (): ConnectState | null => JSON.parse(localStorage.getItem(CONNECT_STATE) ?? 'null'),
+  set: (s: Omit<ConnectState, 'at'>) => localStorage.setItem(CONNECT_STATE, JSON.stringify({ ...s, at: Date.now() })),
+};
