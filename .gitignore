@@ -2,3 +2,5 @@ node_modules/
 dist/
 !web/public/games/*/dist/
 .test-wallet*
+infra/.env
+infra/data/

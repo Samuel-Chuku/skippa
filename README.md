@@ -4,6 +4,8 @@
 
 Try it: https://skippa.hirving.dev/try
 
+Demo video (2:58): https://drive.google.com/file/d/1y5C9GfCdHqoXQBiqxEt4qotAgkUo8gk5/view
+
 1. Press **Play without ads, no wallet**. You get a demo wallet with a funded Fiber channel.
 2. Clear a level and press **Skip for ½¢**. Then turn on Auto-skip, or let the page play for you.
 3. Let the balance run out, top up, let the game try to overcharge you, and press **Stop** to see the channel close on chain.
@@ -49,7 +51,9 @@ Ads interrupt free games, and few players ever pay to remove them. By an industr
 
 In Indonesia, Brazil, India and Nigeria, a thousand full-screen ads pay an estimated $1 to $6. In the US it is $12 to $25 [3]. A thousand skips at half a cent pay $5. So the price fits the first group, and US players would need a higher one.
 
-In a 2025 survey of 7,000 gamers, half ranked skip features among the top things that make a longer ad acceptable [4].
+In a survey of 7,000 gamers, half ranked skip features among the top things that make a longer ad acceptable [4].
+
+Skippa keeps 10% of each skip; the developer keeps 90%. The split is a starting assumption we'll test with the first studios.
 
 Whether players will pay at scale is not proven. The player chooses at every level and the ad is always free, so nobody is blocked.
 
@@ -148,14 +152,31 @@ This is a plan. None of it is built, and the demo only simulates the naira step.
 
 1. **A payment partner takes naira** by bank transfer or card.
 2. **A Fiber service provider (LSP) gives the player a channel** holding USDI, the dollar stablecoin in Fiber's mainnet configuration. The partner's payment covers its funding.
-3. **The player just sees a balance.** The game handles the keys and the channel, so the player never deals with a wallet.
+3. **The player just sees a balance.** The wallet inside the game holds the player's keys in their browser, so the player keeps control without ever handling a wallet.
 
 What that depends on:
 - **A newer Fiber release.** v0.10.1, which Skippa runs, has no LSP support. Hosted LSP and its `lsp_*` RPCs first appear in the v0.11.0 release candidates. They register and manage players as tenants. The channels themselves open through `open_channel_with_external_funding`, where the player's side signs, so the game needs a built-in signer.
 - **USDI liquidity.** Fiber's public mainnet nodes hold no USDI yet, according to its documentation.
 - **A licensed partner** for naira, and its fees. ₦500 is a small amount for a bank or card payment, so the real minimum may have to be higher.
 
-Also on the roadmap: top-ups from Lightning.
+## Roadmap
+
+These are plans, not built yet.
+
+**Next 1 to 2 months**
+- Publish skippa-sdk to npm.
+- Pilots with two or three Nigerian studios, measuring repeat skippers, repeat top-ups and whether games keep Skippa after 30 days.
+
+**Next 3 to 6 months**
+- Upgrade to Fiber v0.11 for hosted LSP.
+- Mainnet with USDI.
+- A licensed naira payment partner for top-ups and cash-out.
+
+**Next 6 to 12 months**
+- Plugins for web game portals and engines, Phaser first.
+- A security review of the in-browser Fiber wallet.
+- Games inside mobile apps.
+- Lightning top-ups.
 
 ## Limits
 
@@ -206,4 +227,4 @@ Both nodes then need testnet CKB from https://faucet.nervos.org. Each pool chann
 1. Unity, [Game monetization guide](https://unity.com/resources/mobile-game-monetization-guide). It calls 2 to 5% "an industry rule of thumb".
 2. Vesko Tenekedzhiev on Game Developer, [Why I removed in-app purchases and ads](https://gamedeveloper.com/business/why-i-removed-in-app-purchases-and-ads), 2021.
 3. RevenueFlex, [App monetization in emerging markets](https://revenueflex.com/blog/app-monetization-emerging-markets-strategy/), May 2026. An industry estimate from an ad company. It gives one range for the four countries together and no method.
-4. Deloitte, [Improve mobile game advertising](https://www.deloitte.com/us/en/Industries/tmt/articles/improve-mobile-game-advertising.html), 2025.
+4. Deloitte, [Improve mobile game advertising](https://www.deloitte.com/us/en/Industries/tmt/articles/improve-mobile-game-advertising.html).
